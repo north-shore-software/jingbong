@@ -1,0 +1,164 @@
+---
+import { Image } from "astro:assets";
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import logoDark from "../assets/logo-on-dark.png";
+import logoLight from "../assets/logo-on-light.png";
+import InstallBox from "../components/InstallBox.astro";
+import Walkthrough from "../components/Walkthrough.astro";
+---
+
+<StarlightPage
+	frontmatter={{
+		title: "jingbong",
+		description:
+			"An imaginary friend for Linear and GitHub, built for async, multi-threaded development – solo or with friends. Run it in the cloud and keep building on the go from the Linear phone app.",
+		template: "splash",
+		editUrl: false,
+	}}
+>
+	<div class="jb-home not-content">
+		<header class="jb-header">
+			<Image class="jb-logo jb-logo-light" src={logoLight} alt="" />
+			<Image class="jb-logo jb-logo-dark" src={logoDark} alt="" />
+			<h1>jingbong</h1>
+			<p>
+				An imaginary friend for Linear and GitHub, built for async, multi-threaded development – solo or with friends. Run it in the cloud and keep building on the go from the Linear phone app.
+			</p>
+			<p class="jb-muted jb-links">
+				<a href="/docs/">docs</a> ·
+				<a href="/docs/user-guide/">user guide</a> ·
+				<a href="/docs/setup/">setup</a> ·
+				<a href="https://github.com/north-shore-software/jingbong">github</a>
+			</p>
+			<InstallBox />
+		</header>
+
+		<section>
+			<h2>## how it works</h2>
+			<p>
+				Braindump what you have. jingbong finds the sharp edges and lays out the options. Explore, discuss, and decide when you're ready, then consolidate into a new checkpoint. Repeat until everything is settled, then build.
+			</p>
+			<p>
+				jingbong does the legwork, you make the decisions, and Linear keeps the record.
+			</p>
+		</section>
+
+		<section>
+			<h2>## walkthrough</h2>
+			<p>
+				One issue, start to finish. Mention <b>@jingbong</b> in any comment: it reacts 👀 when it picks up the request and replies in the thread.
+			</p>
+			<Walkthrough />
+		</section>
+
+		<section id="install">
+			<h2>## install</h2>
+			<p>
+				Bring your own agent CLI: OpenCode, Claude Code, Codex, Gemini or Cursor.
+			</p>
+			<InstallBox />
+			<p class="jb-muted">
+				Needs git and Node.js 18+. Clones to ~/jingbong, builds it and puts
+				<code>jingbong</code> on your PATH (<a
+					href="https://github.com/north-shore-software/jingbong/blob/main/site/public/ging_gang_gong_already.sh"
+					>read the script</a
+				>). Then run <code>/jingbong-setup</code> in your agent from that folder, or follow the
+				<a href="/docs/setup/">setup guide</a> to connect Linear and GitHub.
+			</p>
+		</section>
+
+		<footer class="jb-footer">
+			<p>
+				Fork of <a href="https://github.com/ceedaragents/cyrus">Cyrus</a> by
+				<a href="https://github.com/ceedaragents">Ceedar</a>; nearly all of the code is theirs. Not affiliated with or endorsed by the Cyrus project.
+			</p>
+			<p>Apache-2.0</p>
+		</footer>
+	</div>
+</StarlightPage>
+
+<style>
+	.jb-home {
+		max-width: 680px;
+		margin: 0 auto;
+		padding: 48px 20px 64px;
+		font: 15px/1.7 var(--sl-font);
+		color: var(--jb-fg);
+	}
+	.jb-home a {
+		color: var(--jb-fg);
+		text-decoration: underline;
+		text-underline-offset: 3px;
+	}
+	.jb-home a:hover {
+		color: var(--jb-muted);
+	}
+	.jb-home h1,
+	.jb-home h2 {
+		font-size: 15px;
+		font-weight: 700;
+		margin: 0 0 16px;
+		color: var(--jb-fg);
+	}
+	.jb-home h2 {
+		font-size: 17px;
+		padding-top: 24px;
+		border-top: 1px solid var(--jb-border);
+	}
+	.jb-home p {
+		margin: 0 0 16px;
+	}
+	.jb-home p:last-child {
+		margin-bottom: 0;
+	}
+	.jb-home section,
+	.jb-header {
+		margin-bottom: 56px;
+	}
+	.jb-muted {
+		color: var(--jb-muted);
+	}
+	.jb-home code {
+		font: inherit;
+	}
+
+	/* Negative margins offset the whitespace inside the PNG, aligning the mark with the text. */
+	.jb-logo {
+		display: block;
+		width: 340px;
+		height: auto;
+		margin: -16px 0 19px -22px;
+	}
+	.jb-logo-light {
+		display: none;
+	}
+	.jb-logo-dark {
+		display: block;
+	}
+	:global([data-theme="light"]) .jb-logo-light {
+		display: block;
+	}
+	:global([data-theme="light"]) .jb-logo-dark {
+		display: none;
+	}
+
+	.jb-footer {
+		border-top: 1px solid var(--jb-border);
+		padding-top: 24px;
+		color: var(--jb-muted);
+		font-size: 13px;
+	}
+	.jb-footer p {
+		margin-bottom: 8px;
+	}
+
+	@media (max-width: 480px) {
+		.jb-home {
+			padding-top: 24px;
+		}
+		.jb-logo {
+			width: 240px;
+			margin: -11px 0 14px -16px;
+		}
+	}
+</style>

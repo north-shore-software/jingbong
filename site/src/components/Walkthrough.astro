@@ -1,0 +1,372 @@
+<div class="jb-walkthrough not-content">
+	<div class="jb-issue">
+		<div class="jb-muted">ENG-207</div>
+		<div class="jb-issue-title">CSV download on reports</div>
+		<p>Reports page needs a download button, people keep copying the table into spreadsheets.</p>
+	</div>
+
+	<h3>### ask in plain words</h3>
+	<p class="jb-step"><b>@jingbong &lt;text&gt;</b> asks about the code or requests work in plain words.</p>
+	<div class="jb-thread">
+		<div class="jb-c">
+			<span class="jb-av">m</span>
+			<div>
+				<div class="jb-who"><b>maya</b> <span class="jb-muted">9:02</span></div>
+				<div class="jb-body"><p><span class="jb-at">@jingbong</span> how does the reports table get its rows?</p></div>
+				<div class="jb-rx"><span>👀 1</span></div>
+			</div>
+		</div>
+		<div class="jb-c jb-r">
+			<span class="jb-av jb-bot">j</span>
+			<div>
+				<div class="jb-who"><b>jingbong</b> <span class="jb-muted">9:03</span></div>
+				<div class="jb-body"><p><code>ReportsTable</code> asks <code>/api/reports</code> for 50 rows at a time. Filters and sort are query params, so the server already knows what's on screen.</p></div>
+			</div>
+		</div>
+	</div>
+
+	<h3>### checkpoint</h3>
+	<p class="jb-step"><b>@jingbong cp</b> writes up a suggested title and what's been decided, and posts each open question as its own thread for people to answer.</p>
+	<div class="jb-thread">
+		<div class="jb-c">
+			<span class="jb-av">s</span>
+			<div>
+				<div class="jb-who"><b>sam</b> <span class="jb-muted">9:10</span></div>
+				<div class="jb-body"><p><span class="jb-at">@jingbong</span> cp</p></div>
+				<div class="jb-rx"><span>👀 1</span></div>
+			</div>
+		</div>
+		<div class="jb-c jb-r">
+			<span class="jb-av jb-bot">j</span>
+			<div>
+				<div class="jb-who"><b>jingbong</b> <span class="jb-muted">9:11</span></div>
+				<div class="jb-body">
+					<p><b>Suggested title:</b> Export reports as CSV</p>
+					<p><b>What the issue is:</b> a button on the reports page that downloads the table as a CSV.</p>
+					<p><b>Done looks like:</b></p>
+					<ul><li>a download button above the reports table</li></ul>
+				</div>
+			</div>
+		</div>
+	</div>
+	<div class="jb-thread">
+		<div class="jb-c">
+			<span class="jb-av jb-bot">j</span>
+			<div>
+				<div class="jb-who"><b>jingbong</b> <span class="jb-muted">9:11</span></div>
+				<div class="jb-body"><p>Export only the 50 rows on screen, or every row matching the current filters?</p></div>
+			</div>
+		</div>
+	</div>
+
+	<h3>### options</h3>
+	<p class="jb-step"><b>@jingbong opt</b> in a thread, or a 🤔 reaction on any comment, lays out every reasonable option as its own reply, with trade-offs and no recommendation. 👍 the one you pick.</p>
+	<div class="jb-thread">
+		<div class="jb-c">
+			<span class="jb-av jb-bot">j</span>
+			<div>
+				<div class="jb-who"><b>jingbong</b> <span class="jb-muted">9:11</span></div>
+				<div class="jb-body"><p>Export only the 50 rows on screen, or every row matching the current filters?</p></div>
+			</div>
+		</div>
+		<div class="jb-c jb-r">
+			<span class="jb-av">s</span>
+			<div>
+				<div class="jb-who"><b>sam</b> <span class="jb-muted">9:20</span></div>
+				<div class="jb-body"><p>Every row with the filters applied. But some teams have 200k rows, can a browser even do that? And doesn't Excel mangle accented names?</p></div>
+			</div>
+		</div>
+		<div class="jb-c jb-r">
+			<span class="jb-av">m</span>
+			<div>
+				<div class="jb-who"><b>maya</b> <span class="jb-muted">9:24</span></div>
+				<div class="jb-body"><p><span class="jb-at">@jingbong</span> opt</p></div>
+				<div class="jb-rx"><span>👀 1</span></div>
+			</div>
+		</div>
+	</div>
+	<div class="jb-thread">
+		<div class="jb-c">
+			<span class="jb-av jb-bot">j</span>
+			<div>
+				<div class="jb-who"><b>jingbong</b> <span class="jb-muted">9:26</span></div>
+				<div class="jb-body">
+					<p><b>Question:</b> where the CSV gets built, so it stays fast for big teams and opens cleanly in Excel.</p>
+					<p><b>What decides it:</b></p>
+					<ul>
+						<li>how many rows the biggest exports have</li>
+						<li>whether people will wait, or want it sent later</li>
+					</ul>
+				</div>
+			</div>
+		</div>
+		<div class="jb-c jb-r">
+			<span class="jb-av jb-bot">j</span>
+			<div>
+				<div class="jb-who"><b>jingbong</b> <span class="jb-muted">9:26</span></div>
+				<div class="jb-body"><p><b>Option A: build it in the browser</b> from paged requests.</p><p class="jb-muted-strong">No server work; slow and memory-hungry at 200k rows.</p></div>
+			</div>
+		</div>
+		<div class="jb-c jb-r">
+			<span class="jb-av jb-bot">j</span>
+			<div>
+				<div class="jb-who"><b>jingbong</b> <span class="jb-muted">9:26</span></div>
+				<div class="jb-body"><p><b>Option B: stream it</b> from a new <code>/api/reports.csv</code>.</p><p class="jb-muted-strong">Fast at any size; one new endpoint.</p></div>
+				<div class="jb-rx"><span>👍 1</span></div>
+			</div>
+		</div>
+		<div class="jb-c jb-r">
+			<span class="jb-av jb-bot">j</span>
+			<div>
+				<div class="jb-who"><b>jingbong</b> <span class="jb-muted">9:26</span></div>
+				<div class="jb-body"><p><b>Option C: background job</b> that emails a link when done.</p><p class="jb-muted-strong">Handles any size; people wait, and it needs storage.</p></div>
+			</div>
+		</div>
+		<div class="jb-c jb-r">
+			<span class="jb-av jb-bot">j</span>
+			<div>
+				<div class="jb-who"><b>jingbong</b> <span class="jb-muted">9:26</span></div>
+				<div class="jb-body"><p><b>Option D: export .xlsx</b> with a spreadsheet library.</p><p class="jb-muted-strong">No Excel encoding trouble; a new dependency.</p></div>
+			</div>
+		</div>
+	</div>
+
+	<h3>### checkpoint until it's settled</h3>
+	<p class="jb-step">Run <b>cp</b> again as things get decided. React ✅ on a checkpoint to write it into the issue's title and description.</p>
+	<div class="jb-thread">
+		<div class="jb-c">
+			<span class="jb-av">s</span>
+			<div>
+				<div class="jb-who"><b>sam</b> <span class="jb-muted">9:40</span></div>
+				<div class="jb-body"><p><span class="jb-at">@jingbong</span> cp</p></div>
+				<div class="jb-rx"><span>👀 1</span></div>
+			</div>
+		</div>
+		<div class="jb-c jb-r">
+			<span class="jb-av jb-bot">j</span>
+			<div>
+				<div class="jb-who"><b>jingbong</b> <span class="jb-muted">9:41</span></div>
+				<div class="jb-body">
+					<p><b>Suggested title:</b> Export reports as CSV</p>
+					<p><b>Done looks like:</b></p>
+					<ul>
+						<li>a download button above the reports table</li>
+						<li>every row matching the current filters and sort</li>
+						<li>streamed from a new <code>/api/reports.csv</code></li>
+					</ul>
+				</div>
+			</div>
+		</div>
+	</div>
+	<div class="jb-thread">
+		<div class="jb-c">
+			<span class="jb-av jb-bot">j</span>
+			<div>
+				<div class="jb-who"><b>jingbong</b> <span class="jb-muted">9:41</span></div>
+				<div class="jb-body"><p>Write a UTF-8 byte order mark, so Excel shows accented names correctly?</p></div>
+			</div>
+		</div>
+		<div class="jb-c jb-r">
+			<span class="jb-av">s</span>
+			<div>
+				<div class="jb-who"><b>sam</b> <span class="jb-muted">9:45</span></div>
+				<div class="jb-body"><p>yes</p></div>
+			</div>
+		</div>
+	</div>
+	<div class="jb-thread">
+		<div class="jb-c">
+			<span class="jb-av">m</span>
+			<div>
+				<div class="jb-who"><b>maya</b> <span class="jb-muted">9:50</span></div>
+				<div class="jb-body"><p><span class="jb-at">@jingbong</span> cp</p></div>
+				<div class="jb-rx"><span>👀 1</span></div>
+			</div>
+		</div>
+		<div class="jb-c jb-r">
+			<span class="jb-av jb-bot">j</span>
+			<div>
+				<div class="jb-who"><b>jingbong</b> <span class="jb-muted">9:51</span></div>
+				<div class="jb-body">
+					<p><b>Suggested title:</b> Export reports as CSV</p>
+					<p><b>Done looks like:</b></p>
+					<ul>
+						<li>a download button above the reports table</li>
+						<li>every row matching the current filters and sort</li>
+						<li>streamed from a new <code>/api/reports.csv</code></li>
+						<li>UTF-8 with a byte order mark</li>
+					</ul>
+					<p><b>Open questions:</b> none</p>
+				</div>
+				<div class="jb-rx"><span>✅ 1</span></div>
+			</div>
+		</div>
+		<div class="jb-c jb-r">
+			<span class="jb-av jb-bot">j</span>
+			<div>
+				<div class="jb-who"><b>jingbong</b> <span class="jb-muted">9:52</span></div>
+				<div class="jb-body"><p>✅ Applied to the title and description (previous version kept in this comment).</p></div>
+			</div>
+		</div>
+	</div>
+
+	<h3>### build</h3>
+	<p class="jb-step"><b>@jingbong build</b> implements on a new branch, runs the checks and opens one PR per changed repo. It never merges.</p>
+	<div class="jb-thread">
+		<div class="jb-c">
+			<span class="jb-av">m</span>
+			<div>
+				<div class="jb-who"><b>maya</b> <span class="jb-muted">10:05</span></div>
+				<div class="jb-body"><p><span class="jb-at">@jingbong</span> build</p></div>
+				<div class="jb-rx"><span>👀 1</span></div>
+			</div>
+		</div>
+		<div class="jb-c jb-r">
+			<span class="jb-av jb-bot">j</span>
+			<div>
+				<div class="jb-who"><b>jingbong</b> <span class="jb-muted">10:05</span></div>
+				<div class="jb-body"><p>🔨 Building on <code>jingbong/eng-207-export-reports-as-csv</code></p></div>
+			</div>
+		</div>
+		<div class="jb-c jb-r">
+			<span class="jb-av jb-bot">j</span>
+			<div>
+				<div class="jb-who"><b>jingbong</b> <span class="jb-muted">10:31</span></div>
+				<div class="jb-body">
+					<p>Opened #412, checks pass.</p>
+					<ul>
+						<li><code>GET /api/reports.csv</code> streams every matching row, using the same filters and sort as the table</li>
+						<li>"download CSV" button above <code>ReportsTable</code></li>
+					</ul>
+					<p><b>Assumptions:</b></p>
+					<ul>
+						<li>file is named <code>reports-&lt;date&gt;.csv</code></li>
+						<li>button is disabled while the table is loading</li>
+					</ul>
+				</div>
+			</div>
+		</div>
+	</div>
+</div>
+
+<style>
+	.jb-walkthrough h3 {
+		font-size: 15px;
+		font-weight: 700;
+		margin: 48px 0 12px;
+		color: var(--jb-fg);
+	}
+	.jb-walkthrough p {
+		margin: 0 0 16px;
+	}
+	.jb-walkthrough p:last-child {
+		margin-bottom: 0;
+	}
+	.jb-walkthrough code {
+		font: inherit;
+	}
+	.jb-walkthrough ul {
+		margin: 0;
+		padding-left: 20px;
+	}
+	.jb-walkthrough li + li {
+		margin-top: 2px;
+	}
+	.jb-muted {
+		color: var(--jb-muted);
+	}
+	.jb-muted-strong {
+		color: var(--jb-muted-strong);
+	}
+	.jb-issue {
+		border: 1px solid var(--jb-border-strong);
+		background: var(--jb-surface-elevated);
+		padding: 16px 20px;
+	}
+	.jb-issue-title {
+		font-weight: 700;
+	}
+	.jb-issue p {
+		margin-top: 6px;
+		font-size: 14px;
+	}
+	.jb-step {
+		margin-bottom: 12px !important;
+	}
+	.jb-step b,
+	.jb-at {
+		padding: 0 4px;
+		border-radius: 3px;
+		background: var(--jb-chip-bg);
+		font-weight: 700;
+	}
+	.jb-thread {
+		border: 1px solid var(--jb-border);
+		background: var(--jb-surface);
+		margin-bottom: 12px;
+		font-size: 14px;
+		line-height: 1.6;
+	}
+	.jb-c {
+		display: flex;
+		gap: 10px;
+		padding: 12px 16px;
+	}
+	.jb-c + .jb-c {
+		border-top: 1px solid var(--jb-border-subtle);
+	}
+	.jb-c.jb-r {
+		margin-left: 26px;
+		padding-left: 14px;
+		border-left: 2px solid var(--jb-border);
+	}
+	.jb-c > div {
+		flex: 1;
+		min-width: 0;
+	}
+	.jb-av {
+		flex: none;
+		width: 22px;
+		height: 22px;
+		margin-top: 1px;
+		display: grid;
+		place-items: center;
+		border: 1px solid var(--jb-muted);
+		border-radius: 50%;
+		background: var(--jb-surface-elevated);
+		color: var(--jb-fg);
+		font-size: 12px;
+		font-weight: 700;
+		line-height: 1;
+	}
+	.jb-av.jb-bot {
+		background: var(--jb-bot-bg);
+		border-color: var(--jb-bot-bg);
+		color: var(--jb-bot-fg);
+	}
+	.jb-who {
+		font-size: 13px;
+	}
+	.jb-body {
+		overflow-wrap: anywhere;
+	}
+	.jb-body p {
+		margin-bottom: 6px;
+	}
+	.jb-body > :last-child {
+		margin-bottom: 0;
+	}
+	.jb-rx {
+		display: flex;
+		gap: 6px;
+		margin-top: 8px;
+	}
+	.jb-rx span {
+		padding: 0 8px;
+		border: 1px solid var(--jb-border);
+		border-radius: 999px;
+		background: var(--jb-surface-elevated);
+		font-size: 12px;
+		line-height: 20px;
+	}
+</style>

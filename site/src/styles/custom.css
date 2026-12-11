@@ -1,0 +1,90 @@
+:root {
+	--sl-font: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+	--sl-font-mono:
+		"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+	/* Dark theme (Starlight default) — monochrome */
+	--sl-color-accent-low: #232323;
+	--sl-color-accent: #e5e5e5;
+	--sl-color-accent-high: #ffffff;
+	--sl-color-white: #f5f5f5;
+	--sl-color-gray-1: #e5e5e5;
+	--sl-color-gray-2: #b8b8b8;
+	--sl-color-gray-3: #8a8a8a;
+	--sl-color-gray-4: #4d4d4d;
+	--sl-color-gray-5: #262626;
+	--sl-color-gray-6: #161616;
+	--sl-color-black: #0e0e0e;
+
+	--jb-bg: #0e0e0e;
+	--jb-surface: #161616;
+	--jb-surface-elevated: #1c1c1c;
+	--jb-fg: #f0f0f0;
+	--jb-muted: #9a9a9a;
+	--jb-muted-strong: #c8c8c8;
+	--jb-border: #2c2c2c;
+	--jb-border-subtle: #222222;
+	--jb-border-strong: #f0f0f0;
+	--jb-chip-bg: #262626;
+	--jb-bot-bg: #f0f0f0;
+	--jb-bot-fg: #0e0e0e;
+}
+
+:root[data-theme="light"] {
+	--sl-color-accent-low: #eeeeee;
+	--sl-color-accent: #111111;
+	--sl-color-accent-high: #111111;
+	--sl-color-white: #111111;
+	--sl-color-gray-1: #222222;
+	--sl-color-gray-2: #444444;
+	--sl-color-gray-3: #666666;
+	--sl-color-gray-4: #a0a0a0;
+	--sl-color-gray-5: #dddddd;
+	--sl-color-gray-6: #fafafa;
+	--sl-color-gray-7: #ffffff;
+	--sl-color-black: #ffffff;
+
+	--jb-bg: #ffffff;
+	--jb-surface: #fafafa;
+	--jb-surface-elevated: #ffffff;
+	--jb-fg: #111111;
+	--jb-muted: #666666;
+	--jb-muted-strong: #444444;
+	--jb-border: #dddddd;
+	--jb-border-subtle: #eeeeee;
+	--jb-border-strong: #111111;
+	--jb-chip-bg: #eeeeee;
+	--jb-bot-bg: #111111;
+	--jb-bot-fg: #ffffff;
+}
+
+/* Keep navbar logo crisp and generously sized inside the header */
+.site-title img {
+	height: 2.25rem;
+	width: auto;
+}
+
+/* Tighten prose proportions for monospace readability */
+.sl-markdown-content {
+	font-size: 0.9375rem;
+	line-height: 1.7;
+}
+
+.sl-markdown-content a {
+	text-underline-offset: 3px;
+}
+
+/* Homepage splash overrides */
+main:has(.jb-home) > .content-panel:first-of-type {
+	display: none;
+}
+
+main:has(.jb-home) > .content-panel {
+	padding-block: 0;
+	border-top: none;
+}
+
+main:has(.jb-home) > .content-panel > .sl-container {
+	max-width: none;
+	margin-inline: 0;
+}

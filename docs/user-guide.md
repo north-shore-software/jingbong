@@ -1,10 +1,13 @@
-# Jingbong user guide
+---
+title: User Guide
+description: Commands, reactions, repository routing, and workflow for using @jingbong in Linear.
+---
 
 Jingbong is a bot that works on Linear issues. For each issue it works in the
 repositories the issue is routed to (see [Repositories](#repositories)), both
 public and private.
 
-Setting Jingbong up is covered in [SETUP_COMMENT_MODE.md](./SETUP_COMMENT_MODE.md).
+Setting Jingbong up is covered in the [Setup guide](/docs/setup/).
 
 ## The basics
 

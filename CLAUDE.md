@@ -59,7 +59,7 @@ Choose validation by the actual changed behavior, not the size of the task or fi
 
 ## Comment Mode (Jingbong)
 
-Jingbong replies to `@jingbong` mentions in ordinary Linear comments instead of using Linear agent sessions. The code is in `packages/edge-worker/src/comment-mode/`; `CommentModeHandler.handleWebhook` runs before the other webhook handlers in `EdgeWorker.handleWebhook`. Comment sessions have IDs `cmt_<issueId>_<rootCommentId>` (`cyrus-core` `comment-sessions.ts`), and `LinearIssueTrackerService.createAgentActivity` posts their responses as thread replies. The bundled skills are in `packages/edge-worker/comment-skills/`. See `docs/USER_GUIDE.md` and `docs/SETUP_COMMENT_MODE.md`.
+Jingbong replies to `@jingbong` mentions in ordinary Linear comments instead of using Linear agent sessions. The code is in `packages/edge-worker/src/comment-mode/`; `CommentModeHandler.handleWebhook` runs before the other webhook handlers in `EdgeWorker.handleWebhook`. Comment sessions have IDs `cmt_<issueId>_<rootCommentId>` (`cyrus-core` `comment-sessions.ts`), and `LinearIssueTrackerService.createAgentActivity` posts their responses as thread replies. The bundled skills are in `packages/edge-worker/comment-skills/`. See `docs/user-guide.md` and `docs/setup.md`.
 
 ## Linear Webhooks Reference
 

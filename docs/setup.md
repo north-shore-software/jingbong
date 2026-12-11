@@ -1,9 +1,31 @@
-# Setting up comment mode
+---
+title: Setup
+description: Install Jingbong and configure Linear comment mode, OpenCode, bubblewrap, and GitHub App credentials.
+---
 
 Comment mode makes Jingbong behave like a plain Linear integration: it replies
 in ordinary comment threads instead of opening Linear agent sessions. The
-[user guide](./USER_GUIDE.md) describes what people can do with it. This page
-covers what the host running Jingbong needs.
+[User Guide](/docs/user-guide/) describes what people can do with it. This page
+covers installing Jingbong and what the host running it needs.
+
+## Install
+
+Install Jingbong from source (needs `git` and Node.js 18+):
+
+```bash
+curl -fsSL https://jingbong.dev/ging_gang_gong_already.sh | sh
+```
+
+This clones the repo to `~/jingbong` (set `JINGBONG_DIR` to change it), builds
+it, and puts the `jingbong` command on your `PATH`.
+
+Then open your coding agent in `~/jingbong` and run:
+
+```text
+/jingbong-setup
+```
+
+Or configure the host manually using the requirements below.
 
 ## Linear
 
