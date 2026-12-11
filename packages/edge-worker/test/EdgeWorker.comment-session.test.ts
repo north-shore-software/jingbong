@@ -295,5 +295,234 @@ describe("EdgeWorker comment sessions (Phase 2)", () => {
 			"comment-issue-1-r1",
 		);
 		expect(sink).toBeInstanceOf(CommentThreadActivitySink);
+		expect((edgeWorker as any).commentThreadToSession.get("r1")).toBe(
+			"comment-issue-1-r1",
+		);
+	});
+
+	it("binds a thread:new skill session once its first top-level reply is posted, persists the map, and resumes on follow-up", async () => {
+		const wtPath = join(cyrusHome, "worktrees", "ENG-10", "opt-c1");
+		const checkout: SessionCheckout = {
+			mode: "readonly",
+			repos: {
+				"repo-1": { baseBranch: "main", commit: "aaaaaaa1111111" },
+			},
+		};
+		const workspace: Workspace = {
+			path: wtPath,
+			isGitWorktree: true,
+			resolvedBaseBranches: { "repo-1": { branch: "main", source: "default" } },
+		};
+		vi.spyOn(
+			(edgeWorker as any).gitService,
+			"createSessionCheckout",
+		).mockImplementation(async () => {
+			mkdirSync(wtPath, { recursive: true });
+			return { workspace, checkout };
+		});
+		vi.spyOn(
+			(edgeWorker as any).gitService,
+			"removeSessionWorktree",
+		).mockImplementation(async (p: string) => {
+			rmSync(p, { recursive: true, force: true });
+		});
+
+		let replySeq = 0;
+		mockCreateComment.mockImplementation(async () => ({
+			id: `opt-posted-${++replySeq}`,
+		}));
+
+		// Override mock OpenCodeRunner for this test to emit split replies on turn 1
+		let turn = 0;
+		vi.mocked(OpenCodeRunner).mockImplementation(function (
+			this: any,
+			config: any,
+		) {
+			capturedOpenCodeConfigs.push(config);
+			let running = false;
+			Object.defineProperty(this, "constructor", {
+				value: { name: "OpenCodeRunner" },
+				configurable: true,
+			});
+			Object.assign(this, {
+				supportsStreamingInput: false,
+				isRunning: () => running,
+				stop: vi.fn(),
+				start: vi.fn().mockImplementation(async () => {
+					turn += 1;
+					running = true;
+					config.onMessage?.({
+						type: "system",
+						subtype: "init",
+						session_id: "oc-opt-1",
+						model: "openai/gpt-5",
+						tools: [],
+					});
+					config.onMessage?.({
+						type: "result",
+						subtype: "success",
+						result:
+							turn === 1
+								? "**Question:** Cache?\n<<<reply>>>\n**Option A:** Memory"
+								: "Option A uses an in-process LRU map.",
+						is_error: false,
+					});
+					running = false;
+					return { sessionId: "oc-opt-1" };
+				}),
+			});
+			return this;
+		});
+
+		// Pre-bind an existing thread to verify opt does not hijack it
+		(edgeWorker as any).commentThreadToSession.set(
+			"existing-thread",
+			"comment-issue-1-existing",
+		);
+
+		await edgeWorker.startSession({
+			sessionId: "skill-opt-issue-1-c1",
+			sessionKey: "opt-c1",
+			mode: "readonly",
+			workspaceId: "ws-1",
+			issue: mockIssue,
+			rootCommentId: undefined,
+			commentId: "c1",
+			prompt: "Cache?",
+			repositories: [repo],
+			bindThread: false,
+			nudgeOnEmptyResponse: true,
+			outputShaping: {
+				splitReplies: true,
+				newThread: true,
+				quotedPrefix: "> Cache?\n\n",
+				errorParentId: "existing-thread",
+				errorPrefix: "`opt` failed: ",
+			},
+			buildInitialPrompt: async () => ({
+				userPrompt: "Custom opt skill prompt",
+			}),
+		});
+
+		// Top-level thread created and second <<<reply>>> part posted under it
+		expect(mockCreateComment).toHaveBeenNthCalledWith(1, "issue-1", {
+			body: expect.stringContaining("> Cache?\n\n**Question:** Cache?"),
+			parentId: undefined,
+		});
+		expect(mockCreateComment).toHaveBeenNthCalledWith(2, "issue-1", {
+			body: "**Option A:** Memory",
+			parentId: "opt-posted-1",
+		});
+
+		// New thread is bound & persisted; existing thread untouched
+		const serialized = edgeWorker.serializeMappings();
+		expect(serialized.commentThreadToSession).toEqual({
+			"existing-thread": "comment-issue-1-existing",
+			"opt-posted-1": "skill-opt-issue-1-c1",
+		});
+		expect(
+			serialized.agentSessions?.["skill-opt-issue-1-c1"]?.commentThread
+				?.rootCommentId,
+		).toBe("opt-posted-1");
+
+		// Follow-up in the new opt thread resumes the same session without re-quoting
+		await edgeWorker.promptSession({
+			sessionId: "skill-opt-issue-1-c1",
+			workspaceId: "ws-1",
+			issue: mockIssue,
+			rootCommentId: "opt-posted-1",
+			commentId: "c-followup",
+			prompt: "Tell me more about Option A",
+		});
+
+		expect(capturedOpenCodeConfigs).toHaveLength(2);
+		expect(capturedOpenCodeConfigs[1].resumeSessionId).toBe("oc-opt-1");
+		expect(mockCreateComment).toHaveBeenNthCalledWith(3, "issue-1", {
+			body: expect.stringContaining("Option A uses an in-process LRU map."),
+			parentId: "opt-posted-1",
+		});
+		expect(mockCreateComment.mock.calls[2]![1].body).not.toContain("> Cache?");
+	});
+
+	it("nudges on empty output for readonly skills and posts error if still empty", async () => {
+		const wtPath = join(cyrusHome, "worktrees", "ENG-10", "cp-empty");
+		vi.spyOn(
+			(edgeWorker as any).gitService,
+			"createSessionCheckout",
+		).mockImplementation(async () => {
+			mkdirSync(wtPath, { recursive: true });
+			return {
+				workspace: { path: wtPath, isGitWorktree: true },
+				checkout: {
+					mode: "readonly",
+					repos: { "repo-1": { baseBranch: "main", commit: "bbbbbbb" } },
+				},
+			};
+		});
+		vi.spyOn(
+			(edgeWorker as any).gitService,
+			"removeSessionWorktree",
+		).mockResolvedValue(undefined);
+
+		vi.mocked(OpenCodeRunner).mockImplementation(function (
+			this: any,
+			config: any,
+		) {
+			capturedOpenCodeConfigs.push(config);
+			Object.defineProperty(this, "constructor", {
+				value: { name: "OpenCodeRunner" },
+				configurable: true,
+			});
+			Object.assign(this, {
+				supportsStreamingInput: false,
+				isRunning: () => false,
+				stop: vi.fn(),
+				start: vi.fn().mockImplementation(async () => {
+					config.onMessage?.({
+						type: "system",
+						subtype: "init",
+						session_id: "oc-empty-1",
+						model: "openai/gpt-5",
+						tools: [],
+					});
+					config.onMessage?.({
+						type: "result",
+						subtype: "success",
+						result: "",
+						is_error: false,
+					});
+					return { sessionId: "oc-empty-1" };
+				}),
+			});
+			return this;
+		});
+
+		await edgeWorker.startSession({
+			sessionId: "skill-cp-issue-1-empty",
+			sessionKey: "cp-empty",
+			mode: "readonly",
+			workspaceId: "ws-1",
+			issue: mockIssue,
+			rootCommentId: "cp-thread",
+			commentId: "empty",
+			prompt: "",
+			repositories: [repo],
+			nudgeOnEmptyResponse: true,
+			outputShaping: {
+				splitReplies: true,
+				errorPrefix: "`cp` failed: ",
+				errorParentId: "cp-thread",
+			},
+			buildInitialPrompt: async () => ({ userPrompt: "Run cp" }),
+		});
+
+		// 1 initial run + 2 nudges = 3 runner invocations
+		expect(capturedOpenCodeConfigs).toHaveLength(3);
+		expect(capturedOpenCodeConfigs[1].resumeSessionId).toBe("oc-empty-1");
+		expect(capturedOpenCodeConfigs[2].resumeSessionId).toBe("oc-empty-1");
+		expect(mockCreateComment).toHaveBeenCalledWith("issue-1", {
+			body: "⚠️ `cp` failed: the agent produced no output",
+			parentId: "cp-thread",
+		});
 	});
 });

@@ -66,11 +66,13 @@ export type SessionCheckout =
 /**
  * Durable Linear comment-thread reply target for sessions started from
  * comments (so the activity sink can be recreated after a restart).
+ * `rootCommentId` is omitted until the first top-level reply is posted for
+ * `thread: new` skills (such as `opt` and 🤔 reactions).
  */
 export interface CommentThreadContext {
 	workspaceId: string;
 	issueId: string;
-	rootCommentId: string;
+	rootCommentId?: string;
 }
 
 export interface Workspace {

@@ -4,7 +4,7 @@ import {
 	parseBuildReport,
 	scrubPrivateMentions,
 } from "../../src/comment-mode/buildSkill.js";
-import { splitReplies } from "../../src/comment-mode/readonlySkill.js";
+import { splitReplies } from "../../src/sinks/CommentThreadActivitySink.js";
 
 describe("build skill helpers", () => {
 	it("swaps Linear's user prefix for jingbong/", () => {

@@ -44,11 +44,14 @@ export type {
 	ActivityPostResult,
 	ActivitySignal,
 	CommentThreadActivitySinkOptions,
+	CommentThreadOutputShaping,
 	IActivitySink,
 } from "./sinks/index.js";
 export {
 	CommentThreadActivitySink,
 	LinearActivitySink,
+	REPLY_SEPARATOR,
+	splitReplies,
 } from "./sinks/index.js";
 export type { PromptType, SessionMode } from "./ToolPermissionResolver.js";
 export { ToolPermissionResolver } from "./ToolPermissionResolver.js";

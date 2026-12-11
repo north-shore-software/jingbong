@@ -152,7 +152,10 @@ import {
 	SkillsPluginResolver,
 } from "./SkillsPluginResolver.js";
 import { resolveSandboxWritablePaths } from "./sandboxWritablePaths.js";
-import { CommentThreadActivitySink } from "./sinks/CommentThreadActivitySink.js";
+import {
+	CommentThreadActivitySink,
+	type CommentThreadOutputShaping,
+} from "./sinks/CommentThreadActivitySink.js";
 import type { IActivitySink } from "./sinks/IActivitySink.js";
 import { LinearActivitySink } from "./sinks/LinearActivitySink.js";
 import {
@@ -215,6 +218,8 @@ export class EdgeWorker extends EventEmitter {
 	private askUserQuestionHandler: AskUserQuestionHandler;
 	/** "@handle" mentions in ordinary Linear comments, skills and reactions */
 	private commentMode: CommentModeHandler;
+	/** Persisted mapping from Linear comment thread rootCommentId -> sessionId */
+	private commentThreadToSession = new Map<string, string>();
 	/** User access control for whitelisting/blacklisting Linear users */
 	private userAccessControl: UserAccessControl;
 	private logger: ILogger;
@@ -395,6 +400,8 @@ export class EdgeWorker extends EventEmitter {
 				getTracker: (workspaceId) => this.issueTrackers.get(workspaceId),
 				getSession: (sessionId) =>
 					this.agentSessionManager.getSession(sessionId),
+				getSessionForThread: (rootCommentId) =>
+					this.commentThreadToSession.get(rootCommentId),
 				awaitingAnswer: (sessionId) =>
 					this.askUserQuestionHandler.hasPendingQuestion(sessionId),
 				startSession: (request) => this.startSession(request),
@@ -2955,7 +2962,8 @@ ${taskSection}`;
 	private createCommentThreadSink(
 		workspaceId: string,
 		issueId: string,
-		rootCommentId: string,
+		rootCommentId: string | undefined,
+		shaping?: CommentThreadOutputShaping,
 	): CommentThreadActivitySink | undefined {
 		const issueTracker = this.issueTrackers.get(workspaceId);
 		if (!issueTracker) {
@@ -2967,6 +2975,7 @@ ${taskSection}`;
 			issueId,
 			rootCommentId,
 			formatHeader: (sid) => this.commentMode.commentHeader(sid),
+			shaping,
 		});
 	}
 
@@ -3019,6 +3028,10 @@ ${taskSection}`;
 			repositories,
 			baseBranchOverrides,
 			creator,
+			buildInitialPrompt,
+			outputShaping,
+			bindThread = true,
+			nudgeOnEmptyResponse = false,
 		} = request;
 
 		if (repositories.length === 0) {
@@ -3037,7 +3050,7 @@ ${taskSection}`;
 			await this.handleBlockedCommentUser(
 				workspaceId,
 				issue.id,
-				rootCommentId,
+				rootCommentId ?? outputShaping?.errorParentId,
 				creator,
 				primaryRepo,
 			);
@@ -3057,10 +3070,29 @@ ${taskSection}`;
 		});
 		log.info(`Starting ${mode} comment session`);
 
+		let sessionRef: CyrusAgentSession | undefined;
+		const wrappedShaping: CommentThreadOutputShaping | undefined = outputShaping
+			? {
+					...outputShaping,
+					onThreadCreated: (createdRootId) => {
+						if (sessionRef) {
+							sessionRef.commentThread = {
+								workspaceId,
+								issueId: sessionRef.issueId ?? issue.id,
+								rootCommentId: createdRootId,
+							};
+						}
+						this.commentThreadToSession.set(createdRootId, sessionId);
+						outputShaping.onThreadCreated?.(createdRootId);
+					},
+				}
+			: undefined;
+
 		const commentSink = this.createCommentThreadSink(
 			workspaceId,
 			issue.id,
 			rootCommentId,
+			wrappedShaping,
 		);
 
 		const fullIssue =
@@ -3111,13 +3143,21 @@ ${taskSection}`;
 			"linear",
 			repositoryContexts,
 		);
+		sessionRef = session;
 		session.checkout = checkout;
 		session.sessionKey = sessionKey;
 		session.commentThread = {
 			workspaceId,
 			issueId: fullIssue.id,
-			rootCommentId,
+			...(rootCommentId ? { rootCommentId } : {}),
 		};
+		if (
+			rootCommentId &&
+			bindThread &&
+			!this.commentThreadToSession.has(rootCommentId)
+		) {
+			this.commentThreadToSession.set(rootCommentId, sessionId);
+		}
 
 		this.sessionRepositories.set(sessionId, primaryRepo.id);
 		if (commentSink) {
@@ -3130,11 +3170,13 @@ ${taskSection}`;
 			sessionKey,
 		);
 		await mkdir(attachmentsDir, { recursive: true });
-		const attachmentResult = await this.downloadIssueAttachments(
-			fullIssue,
-			workspaceId,
-			`${fullIssue.identifier}-${sessionKey}`,
-		);
+		const attachmentResult = buildInitialPrompt
+			? { manifest: "" }
+			: await this.downloadIssueAttachments(
+					fullIssue,
+					workspaceId,
+					`${fullIssue.identifier}-${sessionKey}`,
+				);
 
 		// Only writable sessions write Claude local settings into the worktree
 		if (mode === "writable") {
@@ -3156,7 +3198,8 @@ ${taskSection}`;
 		];
 
 		const labels = await this.fetchIssueLabels(fullIssue);
-		const isLabelBasedPromptRequested = prompt.includes("/label-based-prompt");
+		const isLabelBasedPromptRequested =
+			!buildInitialPrompt && prompt.includes("/label-based-prompt");
 
 		const team = await fullIssue.team;
 		const syntheticAgentSession: WebhookAgentSession = {
@@ -3179,22 +3222,24 @@ ${taskSection}`;
 		} as unknown as WebhookAgentSession;
 
 		try {
-			const assembly = await this.assemblePrompt({
-				session,
-				fullIssue,
-				repositories,
-				repository: primaryRepo,
-				userComment: prompt,
-				attachmentManifest: attachmentResult.manifest,
-				agentSession: syntheticAgentSession,
-				labels,
-				isNewSession: true,
-				isStreaming: false,
-				isMentionTriggered: true,
-				isLabelBasedPromptRequested,
-				resolvedBaseBranches: workspace.resolvedBaseBranches,
-				linearWorkspaceId: workspaceId,
-			});
+			const assembly = buildInitialPrompt
+				? await buildInitialPrompt(checkout, workspace)
+				: await this.assemblePrompt({
+						session,
+						fullIssue,
+						repositories,
+						repository: primaryRepo,
+						userComment: prompt,
+						attachmentManifest: attachmentResult.manifest,
+						agentSession: syntheticAgentSession,
+						labels,
+						isNewSession: true,
+						isStreaming: false,
+						isMentionTriggered: true,
+						isLabelBasedPromptRequested,
+						resolvedBaseBranches: workspace.resolvedBaseBranches,
+						linearWorkspaceId: workspaceId,
+					});
 
 			let systemPromptVersion: string | undefined;
 			let promptType:
@@ -3267,8 +3312,79 @@ ${taskSection}`;
 			} else {
 				await runner.start(assembly.userPrompt);
 			}
+
+			if (nudgeOnEmptyResponse && commentSink) {
+				await this.agentSessionManager.waitForPendingMessages(sessionId);
+				for (let nudge = 1; nudge <= 2; nudge++) {
+					if (commentSink.hasPostedActivity()) {
+						break;
+					}
+					const runnerSessionId =
+						session.opencodeSessionId ||
+						session.claudeSessionId ||
+						session.geminiSessionId ||
+						session.codexSessionId ||
+						session.cursorSessionId;
+					if (!runnerSessionId) {
+						break;
+					}
+					log.warn(
+						`Empty final message from comment session ${sessionId}; nudging (${nudge}/2)`,
+					);
+					const { config: nudgeConfig, runnerType: nudgeRunnerType } =
+						await this.buildAgentRunnerConfig(
+							session,
+							primaryRepo,
+							sessionId,
+							assembly.systemPrompt,
+							allowedTools,
+							allowedDirectories,
+							disallowedTools,
+							runnerSessionId,
+							labels,
+							fullIssue.description || undefined,
+							undefined,
+							workspaceId,
+							this.buildSkillSessionContext(primaryRepo, fullIssue, session),
+							"linear",
+							mode,
+						);
+					const nudgeRunner = this.createRunnerForType(
+						nudgeRunnerType,
+						nudgeConfig,
+					);
+					this.agentSessionManager.addAgentRunner(sessionId, nudgeRunner);
+					const nudgePrompt =
+						"Your last message was empty. Reply now with the skill's complete final output, exactly as the skill specifies, and nothing else.";
+					if (
+						nudgeRunner.supportsStreamingInput &&
+						nudgeRunner.startStreaming
+					) {
+						await nudgeRunner.startStreaming(nudgePrompt);
+					} else {
+						await nudgeRunner.start(nudgePrompt);
+					}
+					await this.agentSessionManager.waitForPendingMessages(sessionId);
+				}
+
+				if (!commentSink.hasPostedActivity()) {
+					await commentSink.postActivity(sessionId, {
+						type: AgentActivityContentType.Error,
+						body: "the agent produced no output",
+					});
+				}
+			}
 		} catch (error) {
 			log.error(`Error running ${mode} comment session:`, error);
+			if (commentSink && !commentSink.hasPostedActivity()) {
+				const message = error instanceof Error ? error.message : String(error);
+				await commentSink
+					.postActivity(sessionId, {
+						type: AgentActivityContentType.Error,
+						body: message,
+					})
+					.catch(() => {});
+			}
 			throw error;
 		} finally {
 			await this.finishSessionRun(sessionId);
@@ -4713,7 +4829,7 @@ ${input.userComment}
 	private async handleBlockedCommentUser(
 		workspaceId: string,
 		issueId: string,
-		rootCommentId: string,
+		rootCommentId: string | undefined,
 		creator: CommentSessionCreator | undefined,
 		repository: RepositoryConfig,
 	): Promise<void> {
@@ -4946,11 +5062,16 @@ ${input.userComment}
 			this.repositoryRouter.getIssueRepositoryCache().entries(),
 		);
 
+		const commentThreadToSession = Object.fromEntries(
+			this.commentThreadToSession.entries(),
+		);
+
 		return {
 			agentSessions: serializedState.sessions,
 			agentSessionEntries: serializedState.entries,
 			childToParentAgentSession,
 			issueRepositoryCache,
+			commentThreadToSession,
 		};
 	}
 
@@ -4958,6 +5079,14 @@ ${input.userComment}
 	 * Restore EdgeWorker mappings from serialized state (v4.0 flat format)
 	 */
 	public restoreMappings(state: SerializableEdgeWorkerState): void {
+		if (state.commentThreadToSession) {
+			for (const [rootCommentId, sessionId] of Object.entries(
+				state.commentThreadToSession,
+			)) {
+				this.commentThreadToSession.set(rootCommentId, sessionId);
+			}
+		}
+
 		// Restore Agent Session state from flat format
 		if (state.agentSessions && state.agentSessionEntries) {
 			this.agentSessionManager.restoreState(
@@ -4976,7 +5105,17 @@ ${input.userComment}
 					this.sessionRepositories.set(sessionId, repoId);
 				}
 
-				if (session.commentThread) {
+				if (session.commentThread?.rootCommentId) {
+					if (
+						!this.commentThreadToSession.has(
+							session.commentThread.rootCommentId,
+						)
+					) {
+						this.commentThreadToSession.set(
+							session.commentThread.rootCommentId,
+							sessionId,
+						);
+					}
 					const commentSink = this.createCommentThreadSink(
 						session.commentThread.workspaceId,
 						session.commentThread.issueId,
@@ -4985,7 +5124,7 @@ ${input.userComment}
 					if (commentSink) {
 						this.agentSessionManager.setActivitySink(sessionId, commentSink);
 					}
-				} else if (repoId) {
+				} else if (!session.commentThread && repoId) {
 					const activitySink = this.getActivitySinkForRepo(repoId);
 					if (activitySink) {
 						this.agentSessionManager.setActivitySink(sessionId, activitySink);

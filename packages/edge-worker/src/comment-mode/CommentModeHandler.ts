@@ -3,12 +3,23 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
-import type { CyrusAgentSession, Issue, RepositoryConfig } from "cyrus-core";
+import type {
+	CyrusAgentSession,
+	Issue,
+	RepositoryConfig,
+	SessionCheckout,
+} from "cyrus-core";
 import { LinearIssueTrackerService } from "cyrus-linear-event-transport";
+import type { CommentThreadOutputShaping } from "../sinks/CommentThreadActivitySink.js";
 import { runBuildSkill } from "./buildSkill.js";
-import { applyCheckpoint } from "./checkpoint.js";
-import { OPEN_QUESTION_MARKER } from "./issueThread.js";
+import { applyCheckpoint, postOpenQuestions } from "./checkpoint.js";
 import {
+	formatDiscussion,
+	formatIssueThread,
+	OPEN_QUESTION_MARKER,
+} from "./issueThread.js";
+import {
+	fetchIssueComments,
 	graphql,
 	humanReactors,
 	isCheckMark,
@@ -17,7 +28,6 @@ import {
 } from "./linearApi.js";
 import { commentHandle, mentionsHandle, stripMentions } from "./mentions.js";
 import { openCodeSessionModel } from "./openCodeModel.js";
-import { runReadonlySkill } from "./readonlySkill.js";
 import { commentSkillDirs, loadCommentSkill, replyRules } from "./skills.js";
 import {
 	type CommentModeHost,
@@ -37,6 +47,8 @@ const run = promisify(execFile);
 export interface CommentModeSessions {
 	getTracker(workspaceId: string): unknown;
 	getSession(sessionId: string): CyrusAgentSession | undefined;
+	/** Persisted mapping from comment thread rootCommentId to sessionId. */
+	getSessionForThread(rootCommentId: string): string | undefined;
 	/** True while the session waits for an answer to its own question. */
 	awaitingAnswer(sessionId: string): boolean;
 	startSession(request: StartCommentSessionRequest): Promise<void>;
@@ -76,13 +88,111 @@ interface LinearWebhook {
 }
 
 /**
+ * Build the initial prompt for a `mode: readonly` skill (`cp`, `opt`, 🤔),
+ * matching the session checkout layout (single-repo worktree vs N-repo
+ * subfolders) and embedding the formatted issue thread and optional discussion.
+ */
+export function buildReadonlySkillPrompt({
+	issue,
+	skill,
+	repos,
+	checkout,
+	creatorName,
+	comments,
+	botId,
+	commentId,
+}: {
+	issue: Issue;
+	skill: SkillRequest;
+	repos: RepositoryConfig[];
+	checkout: SessionCheckout;
+	creatorName: string | null;
+	comments: LinearCommentNode[];
+	botId: string | undefined;
+	commentId: string;
+}): string {
+	const thread = formatIssueThread({
+		issue,
+		creatorName,
+		comments,
+		botId,
+		excludeCommentId: skill.fromReaction ? null : commentId,
+	});
+
+	const commitFor = (repo: RepositoryConfig) => {
+		const rec = checkout.repos[repo.id];
+		const baseBranch = rec?.baseBranch ?? repo.baseBranch ?? "main";
+		const sha =
+			checkout.mode === "readonly"
+				? ((rec as { commit?: string } | undefined)?.commit ?? "unknown")
+				: ((rec as { startCommit?: string } | undefined)?.startCommit ??
+					"unknown");
+		return { baseBranch, sha };
+	};
+
+	const checkoutLines =
+		repos.length === 1
+			? (() => {
+					const repo = repos[0]!;
+					const { baseBranch, sha } = commitFor(repo);
+					return [
+						`The current directory holds a read-only checkout of ${repo.name} at ${baseBranch} (commit ${sha}).`,
+						"You can read and search files to understand the code. You cannot change anything, so don't try.",
+					];
+				})()
+			: [
+					"The current directory holds read-only checkouts of the issue's repositories, one subfolder each:",
+					...repos.map((repo) => {
+						const { baseBranch, sha } = commitFor(repo);
+						return `- ${repo.name}/: ${repo.name} at ${baseBranch} (commit ${sha})`;
+					}),
+					"You can read and search files to understand the code. You cannot change anything, so don't try. When you name a file, start its path with the repository folder.",
+				];
+
+	return [
+		`You are Jingbong, running the "${skill.name}" skill on Linear issue ${issue.identifier}.`,
+		"",
+		...checkoutLines,
+		"",
+		"Your final message is posted verbatim as a reply on the issue, so it must contain only the skill's output.",
+		"",
+		replyRules(),
+		"",
+		`<skill name="${skill.name}">`,
+		skill.text,
+		"</skill>",
+		"",
+		"<requester_guidance>",
+		skill.args || "(none)",
+		"</requester_guidance>",
+		"",
+		"<issue>",
+		thread,
+		"</issue>",
+		...(skill.discussion
+			? [
+					"",
+					"<discussion>",
+					skill.fromReaction
+						? "The requester asked for this by reacting to the last comment below, which is a reply in this comment thread. That comment is the focus; the earlier comments in the thread are its context, whoever wrote them."
+						: "The requester asked for this from inside the comment thread below. It is the discussion this is about: work out what it is trying to decide. Every comment is context, whoever wrote it; the requester's own request is not shown.",
+					"",
+					formatDiscussion(comments, skill.discussion, commentId),
+					"</discussion>",
+				]
+			: []),
+	].join("\n");
+}
+
+/**
  * Comment mode: the bot works like a plain Linear integration instead of a
  * Linear agent. "@handle" in an ordinary comment starts (or continues) work,
  * and answers are posted as replies in that comment's thread.
  *
  * - "@handle <text>" starts or resumes a read-only comment-thread session
  *   whose responses are posted as thread replies via CommentThreadActivitySink.
- * - "@handle <skill> [args]" runs a skill (see skills.ts).
+ * - "@handle <skill> [args]" runs a skill (see skills.ts). Readonly skills
+ *   (`cp`, `opt`, 🤔) run as read-only sessions with output shaping in the sink.
  * - A person's ✅ on a cp write-up applies it to the issue; 🤔 on any
  *   comment runs opt with that comment as the question.
  * - Work goes to the repositories the routing rules pick for the issue
@@ -223,10 +333,10 @@ export class CommentModeHandler {
 
 		const body = data.body || "";
 		const rootId = data.parentId || data.id;
-		const sessionId = `comment-${data.issueId}-${rootId}`;
-		const sessionKey =
-			rootId.replace(/[^A-Za-z0-9._-]+/g, "").slice(0, 8) || "session";
-		const awaitingAnswer = this.sessions.awaitingAnswer(sessionId);
+		const existingThreadSessionId = this.sessions.getSessionForThread(rootId);
+		const awaitingAnswer = existingThreadSessionId
+			? this.sessions.awaitingAnswer(existingThreadSessionId)
+			: false;
 		const mentioned = mentionsHandle(body);
 		// every new request needs the mention; only an answer to the bot's own question doesn't
 		if (!mentioned && !awaitingAnswer) return;
@@ -278,14 +388,27 @@ export class CommentModeHandler {
 				`Skill "${loaded.name}"${loaded.build ? " (build)" : loaded.readonly ? " (readonly)" : ""} requested in comment ${data.id}`,
 			);
 		}
-		// language and no-status-change rules go with every prompt except an answer to the bot's own question
-		if (!awaitingAnswer) {
+		// language and no-status-change rules go with every ordinary prompt except an answer to the bot's own question
+		if (!skill && !awaitingAnswer) {
 			prompt = `${prompt}\n\n${replyRules({ session: true })}`;
 		}
 
 		const issue = await tracker.fetchIssue(data.issueId);
+		const continuing =
+			!skill &&
+			(awaitingAnswer ||
+				Boolean(
+					existingThreadSessionId &&
+						this.sessions.getSession(existingThreadSessionId),
+				));
+		const sessionId = continuing
+			? existingThreadSessionId!
+			: skill
+				? `skill-${skill.name}-${data.issueId}-${data.id}`
+				: `comment-${data.issueId}-${data.id}`;
+
 		this.logger.info(
-			`${mentioned ? "Mention" : "Answer"} in comment ${data.id} on ${issue.identifier} -> ${skill ? `skill ${skill.name}` : `session ${sessionId}`}`,
+			`${mentioned ? "Mention" : "Answer"} in comment ${data.id} on ${issue.identifier} -> ${skill ? `skill ${skill.name} (${sessionId})` : `session ${sessionId}`}`,
 		);
 		tracker
 			.getClient()
@@ -296,9 +419,7 @@ export class CommentModeHandler {
 				);
 			});
 
-		// a new piece of work needs its repositories; prompts to a running session keep the session's
-		const continuing =
-			awaitingAnswer || Boolean(this.sessions.getSession(sessionId));
+		// a new piece of work needs its repositories; prompts to an existing session keep the session's
 		const routed = continuing
 			? { repositories: repos }
 			: await this.sessions.routeRepositories(workspaceId, issue, repos);
@@ -311,27 +432,6 @@ export class CommentModeHandler {
 				repos,
 				() => this.handleComment(webhook, repos),
 			);
-			return;
-		}
-
-		if (skill) {
-			const ctx: SkillRunContext = {
-				host: this.host,
-				tracker,
-				workspaceId,
-				issue,
-				commentId: data.id,
-				rootId,
-				skill,
-				repos: routed.repositories,
-				botId,
-			};
-			const runSkill = skill.build ? runBuildSkill : runReadonlySkill;
-			runSkill(ctx).catch((error) => {
-				this.logger.error(
-					`Skill "${skill.name}" crashed: ${error instanceof Error ? error.stack : String(error)}`,
-				);
-			});
 			return;
 		}
 
@@ -352,6 +452,43 @@ export class CommentModeHandler {
 			}
 		}
 
+		if (skill?.build) {
+			const ctx: SkillRunContext = {
+				host: this.host,
+				tracker,
+				workspaceId,
+				issue,
+				commentId: data.id,
+				rootId,
+				skill,
+				repos: routed.repositories,
+				botId,
+			};
+			runBuildSkill(ctx).catch((error) => {
+				this.logger.error(
+					`Skill "${skill.name}" crashed: ${error instanceof Error ? error.stack : String(error)}`,
+				);
+			});
+			return;
+		}
+
+		if (skill?.readonly) {
+			await this.startReadonlySkillSession({
+				tracker,
+				workspaceId,
+				issue,
+				commentId: data.id,
+				rootId,
+				skill,
+				routed,
+				botId,
+				creator,
+				createdAt: data.createdAt,
+				existingThreadSessionId,
+			});
+			return;
+		}
+
 		if (continuing) {
 			await this.sessions.promptSession({
 				sessionId,
@@ -364,6 +501,8 @@ export class CommentModeHandler {
 				createdAt: data.createdAt,
 			});
 		} else {
+			const sessionKey =
+				data.id.replace(/[^A-Za-z0-9._-]+/g, "").slice(0, 8) || "session";
 			await this.sessions.startSession({
 				sessionId,
 				sessionKey,
@@ -379,6 +518,126 @@ export class CommentModeHandler {
 				creator,
 				createdAt: data.createdAt,
 			});
+		}
+	}
+
+	/**
+	 * Start a read-only session for a `mode: readonly` skill (`cp`, `opt`, 🤔)
+	 * with per-request session ID, issue-thread prompt assembly, and sink output
+	 * shaping (`<<<reply>>>`, `thread: new`, `open-questions: threads`, quote).
+	 */
+	private async startReadonlySkillSession({
+		tracker,
+		workspaceId,
+		issue,
+		commentId,
+		rootId,
+		skill,
+		routed,
+		botId,
+		creator,
+		createdAt,
+		existingThreadSessionId,
+	}: {
+		tracker: LinearIssueTrackerService;
+		workspaceId: string;
+		issue: Issue;
+		commentId: string;
+		rootId: string | null;
+		skill: SkillRequest;
+		routed: RoutedRepositories;
+		botId: string | undefined;
+		creator?: CommentSessionCreator;
+		createdAt?: string;
+		existingThreadSessionId?: string;
+	}): Promise<void> {
+		if (skill.argsRequired && !skill.args && !skill.discussion) {
+			await tracker.createComment(issue.id, {
+				body: `⚠️ \`${skill.name}\` needs something to work on: add it after the skill name.`,
+				parentId: rootId ?? undefined,
+			});
+			return;
+		}
+
+		const safeCommentId =
+			commentId.replace(/[^A-Za-z0-9._-]+/g, "").slice(0, 8) || "skill";
+		const sessionId = `skill-${skill.name}-${issue.id}-${commentId}`;
+		const sessionKey = `${skill.name}-${safeCommentId}`;
+
+		const outputShaping: CommentThreadOutputShaping = {
+			splitReplies: true,
+			newThread: skill.newThread,
+			errorPrefix: `\`${skill.name}\` failed: `,
+			errorParentId: rootId ?? undefined,
+			...(skill.fromReaction
+				? {
+						quotedPrefix: `${skill.args
+							.split("\n")
+							.map((line) => `> ${line}`)
+							.join("\n")}\n\n`,
+					}
+				: {}),
+			...(skill.openQuestionThreads
+				? {
+						openQuestionThreads: {
+							postOpenQuestions: async (questions) => {
+								const result = await postOpenQuestions({
+									tracker,
+									issueId: issue.id,
+									questions,
+									botId,
+								});
+								this.logger.info(
+									`Posted ${result.posted} open question(s) on ${issue.identifier}, resolved ${result.resolved} earlier one(s)`,
+								);
+								return result;
+							},
+						},
+					}
+				: {}),
+		};
+
+		try {
+			await this.sessions.startSession({
+				sessionId,
+				sessionKey,
+				mode: "readonly",
+				workspaceId,
+				issue,
+				rootCommentId: skill.newThread ? undefined : (rootId ?? undefined),
+				commentId,
+				prompt: skill.args,
+				repositories: routed.repositories,
+				baseBranchOverrides: routed.baseBranchOverrides,
+				routingMethod: routed.routingMethod,
+				creator,
+				createdAt,
+				bindThread: !skill.newThread && !existingThreadSessionId,
+				nudgeOnEmptyResponse: true,
+				outputShaping,
+				buildInitialPrompt: async (checkout) => {
+					const { creatorName, comments } = await fetchIssueComments(
+						tracker,
+						issue.id,
+					);
+					return {
+						userPrompt: buildReadonlySkillPrompt({
+							issue,
+							skill,
+							repos: routed.repositories,
+							checkout,
+							creatorName,
+							comments,
+							botId,
+							commentId,
+						}),
+					};
+				},
+			});
+		} catch (error) {
+			this.logger.error(
+				`Readonly skill "${skill.name}" failed on ${issue.identifier}: ${errorMessage(error)}`,
+			);
 		}
 	}
 
@@ -477,15 +736,14 @@ export class CommentModeHandler {
 				skill.threadContext && c.parent
 					? { rootId: c.parent.id, until: c.createdAt }
 					: null;
-			await runReadonlySkill({
-				host: this.host,
+			await this.startReadonlySkillSession({
 				tracker,
 				workspaceId,
 				issue,
 				commentId,
 				rootId: null,
 				skill: { ...skill, args: question, fromReaction: true, discussion },
-				repos: routed.repositories,
+				routed,
 				botId: await this.botId(workspaceId, tracker),
 			});
 		} catch (error) {
