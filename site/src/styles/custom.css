@@ -88,3 +88,170 @@ main:has(.jb-home) > .content-panel > .sl-container {
 	max-width: none;
 	margin-inline: 0;
 }
+
+/* Linear / GitHub boxed thread walkthroughs (homepage + worked flows docs) */
+.jb-walkthrough {
+	font: 15px / 1.7 var(--sl-font);
+	color: var(--jb-fg);
+}
+
+.sl-markdown-content .jb-walkthrough {
+	margin: 16px 0 28px;
+}
+
+.jb-walkthrough h3 {
+	font-size: 15px;
+	font-weight: 700;
+	margin: 48px 0 12px;
+	color: var(--jb-fg);
+}
+
+.jb-walkthrough p {
+	margin: 0 0 16px;
+}
+
+.jb-walkthrough p:last-child {
+	margin-bottom: 0;
+}
+
+.jb-walkthrough code {
+	font: inherit;
+	background: transparent;
+	padding: 0;
+}
+
+.jb-walkthrough ul {
+	margin: 0;
+	padding-left: 20px;
+}
+
+.jb-walkthrough li + li {
+	margin-top: 2px;
+}
+
+.jb-muted {
+	color: var(--jb-muted);
+}
+
+.jb-muted-strong {
+	color: var(--jb-muted-strong);
+}
+
+.jb-issue {
+	border: 1px solid var(--jb-border-strong);
+	background: var(--jb-surface-elevated);
+	padding: 16px 20px;
+	margin-bottom: 12px;
+}
+
+.jb-issue-title {
+	font-weight: 700;
+}
+
+.jb-issue p {
+	margin-top: 6px;
+	font-size: 14px;
+}
+
+.jb-walkthrough p.jb-step {
+	margin-bottom: 12px;
+}
+
+.jb-step b,
+.jb-at {
+	padding: 0 4px;
+	border-radius: 3px;
+	background: var(--jb-chip-bg);
+	font-weight: 700;
+}
+
+.jb-thread {
+	border: 1px solid var(--jb-border);
+	background: var(--jb-surface);
+	margin-bottom: 12px;
+	font-size: 14px;
+	line-height: 1.6;
+}
+
+.jb-thread-bar {
+	padding: 6px 16px;
+	border-bottom: 1px solid var(--jb-border);
+	background: var(--jb-surface-elevated);
+	color: var(--jb-muted);
+	font-size: 12px;
+	line-height: 1.4;
+}
+
+.jb-c {
+	display: flex;
+	gap: 10px;
+	padding: 12px 16px;
+}
+
+.jb-c + .jb-c {
+	border-top: 1px solid var(--jb-border-subtle);
+}
+
+.jb-c.jb-r {
+	margin-left: 26px;
+	padding-left: 14px;
+	border-left: 2px solid var(--jb-border);
+}
+
+.jb-c > div {
+	flex: 1;
+	min-width: 0;
+}
+
+.jb-av {
+	flex: none;
+	width: 22px;
+	height: 22px;
+	margin-top: 1px;
+	display: grid;
+	place-items: center;
+	border: 1px solid var(--jb-muted);
+	border-radius: 50%;
+	background: var(--jb-surface-elevated);
+	color: var(--jb-fg);
+	font-size: 12px;
+	font-weight: 700;
+	line-height: 1;
+}
+
+.jb-av.jb-bot {
+	background: var(--jb-bot-bg);
+	border-color: var(--jb-bot-bg);
+	color: var(--jb-bot-fg);
+}
+
+.jb-who {
+	font-size: 13px;
+}
+
+.jb-body {
+	overflow-wrap: anywhere;
+}
+
+.jb-body p {
+	margin-bottom: 6px;
+}
+
+.jb-body > :last-child {
+	margin-bottom: 0;
+}
+
+.jb-rx {
+	display: flex;
+	gap: 6px;
+	margin-top: 8px;
+}
+
+.jb-rx span {
+	padding: 0 8px;
+	border: 1px solid var(--jb-border);
+	border-radius: 999px;
+	background: var(--jb-surface-elevated);
+	font-size: 12px;
+	line-height: 20px;
+}
