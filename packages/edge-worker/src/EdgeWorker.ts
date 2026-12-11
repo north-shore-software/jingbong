@@ -3386,8 +3386,7 @@ ${taskSection}`;
 		const issueMinimal = this.convertLinearIssueToCore(fullIssue);
 
 		// Create RepositoryContext entries for ALL repositories
-		// Use resolved base branches from workspace creation (already accounts for
-		// commit-ish overrides, graphite blocked-by, parent issues, and defaults)
+		// Use resolved base branches from workspace creation (commit-ish overrides and defaults)
 		const repositoryContexts = repositories.map((repo) => ({
 			repositoryId: repo.id,
 			branchName: issueMinimal.branchName,
@@ -3416,15 +3415,8 @@ ${taskSection}`;
 			const repoLines = repositories.map((repo) => {
 				const resolution = workspace.resolvedBaseBranches?.[repo.id];
 				const branch = resolution?.branch ?? repo.baseBranch;
-				const sourceLabel = !resolution
-					? "default"
-					: resolution.source === "commit-ish"
-						? "override"
-						: resolution.source === "graphite-blocked-by"
-							? (resolution.detail ?? "graphite")
-							: resolution.source === "parent-issue"
-								? (resolution.detail ?? "parent")
-								: "default";
+				const sourceLabel =
+					resolution?.source === "commit-ish" ? "override" : "default";
 				return `- **${repo.name}** → \`${branch}\` (${sourceLabel})`;
 			});
 			await this.postRoutingActivity(
@@ -3796,7 +3788,6 @@ ${taskSection}`;
 				| "builder"
 				| "scoper"
 				| "orchestrator"
-				| "graphite-orchestrator"
 				| undefined;
 
 			if (!isMentionTriggered || isLabelBasedPromptRequested) {
@@ -4668,12 +4659,7 @@ ${taskSection}`;
 		| {
 				prompt: string;
 				version?: string;
-				type?:
-					| "debugger"
-					| "builder"
-					| "scoper"
-					| "orchestrator"
-					| "graphite-orchestrator";
+				type?: "debugger" | "builder" | "scoper" | "orchestrator";
 		  }
 		| undefined
 	> {
@@ -5814,12 +5800,7 @@ ${input.userComment}
 	 */
 	private buildDisallowedTools(
 		repositories: RepositoryConfig | RepositoryConfig[],
-		promptType?:
-			| "debugger"
-			| "builder"
-			| "scoper"
-			| "orchestrator"
-			| "graphite-orchestrator",
+		promptType?: "debugger" | "builder" | "scoper" | "orchestrator",
 	): string[] {
 		return this.toolPermissionResolver.buildDisallowedTools(
 			repositories,
@@ -5833,12 +5814,7 @@ ${input.userComment}
 	 */
 	private buildAllowedTools(
 		repositories: RepositoryConfig | RepositoryConfig[],
-		promptType?:
-			| "debugger"
-			| "builder"
-			| "scoper"
-			| "orchestrator"
-			| "graphite-orchestrator",
+		promptType?: "debugger" | "builder" | "scoper" | "orchestrator",
 	): string[] {
 		return this.toolPermissionResolver.buildAllowedTools(
 			repositories,

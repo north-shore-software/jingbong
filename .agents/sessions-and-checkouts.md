@@ -1,6 +1,6 @@
 # Sessions and checkouts
 
-Status: design agreed in discussion on 2026-11-18. Nothing is implemented yet.
+Status: design agreed (2026-11-18, open questions resolved 2026-12-11). Implementing Phase 1.
 
 ## 1. Motivation and the shift
 
@@ -33,37 +33,73 @@ fresh, isolated, read-only checkout. This design fixes that at the root.
 **The shift: the session is the unit of work, not the issue.** A session owns
 its checkout. The issue owns nothing. Once sessions can be read-only or
 writable, each with its own checkout, skills become sessions that run a skill,
-and comment mode stops being a separate system.
+comment mode stops being a separate system, and GitHub PR interactions share
+the same session model.
 
 ## 2. Product and spec decisions
+
+### Triggers
+
+- Jingbong only runs when explicitly `@mentioned` (plus `✅`/`🤔` reactions and
+  answers to its own questions on Linear).
+- On GitHub PRs, Jingbong only runs when `@mentioned` — never unprompted on
+  ordinary PR comments or reviews.
 
 ### Sessions
 
 - One comment thread is one session. Replies in the thread continue it.
 - A session is either **read-only** or **writable**. The mode is fixed when
   the session is created.
+- Plain `@jingbong <text>` is **read-only** everywhere (both Linear comments
+  and external GitHub PRs).
+- Only skills that explicitly declare they are write skills create a writable
+  session (currently `build`; PR write skills may be added later).
+- Runner selection follows the normal config (repo/label/selector defaults),
+  not a hardcoded runner.
 
 ### Read-only sessions
 
 - Run against the base branch's current tip ("HEAD"): fetched fresh from
-  `origin` when the session is created.
+  `origin` when the session is created (or the PR's head branch tip on an
+  external GitHub PR).
 - The commit is recorded on the session. **Replies in the same thread use the
   same snapshot.** A new thread (a new session) takes a new snapshot.
 - Nothing is written to the repositories. Any number of read-only sessions can
   run at once on the same issue.
+- Repository setup scripts are skipped for read-only sessions.
 
 ### Writable sessions
 
-- When created: fetch the base branch, then create a **new branch** from its
-  current tip.
-- Follow-ups in the thread continue on that branch.
-- **Branches are never shared between sessions.** Two sessions on one issue
-  get two branches (and, in the end, two PRs).
-- Branch naming follows the `build` skill: `jingbong/<stem>`, where the stem
-  is Linear's suggested branch name without its user prefix (falling back to
-  the issue identifier), with `-2`, `-3`, … when the name is taken locally or
-  on the remote. Keeping the issue identifier in the name lets Linear's GitHub
-  integration link the PR to the issue.
+- When created for a new change (e.g. `build`): fetch the base branch, then
+  create a **new branch** from its current tip.
+  - Branch naming follows the `build` skill: `jingbong/<stem>`, where the stem
+    is Linear's suggested branch name without its user prefix (falling back to
+    the issue identifier), with `-2`, `-3`, … when the name is taken locally or
+    on the remote. Keeping the issue identifier in the name lets Linear's
+    GitHub integration link the PR to the issue.
+- When created against an existing PR branch (e.g. a future PR write skill on
+  an external PR): fetch and check out that existing remote branch.
+- Follow-ups in the thread (or `@mentions` on a Jingbong-created PR) continue
+  on that branch.
+- **Branches are never shared between sessions.** Two `build` sessions on one
+  issue get two branches (and, in the end, two PRs).
+- **Isolation boundary:** Every writable session — both `build` on Linear and
+  writable PR turns on GitHub — uses the same boundary: the agent only edits
+  and tests inside a bubblewrap sandbox with secrets stripped and no `git push`
+  or `gh`; Jingbong itself commits, pushes, and opens/updates PRs as the GitHub
+  App bot on completion.
+
+### GitHub PR sessions
+
+- **Jingbong-created PRs:** When `build` opens a PR, record
+  `owner/repo#prNumber -> sessionId`. Mentioning `@jingbong` on that PR looks
+  up and resumes the same writable session on the PR's branch (syncing from
+  `origin/<branch>` if needed), commits/pushes changes as the GitHub App, and
+  replies on the GitHub PR comment/review thread.
+- **External PRs:** Mentioning `@jingbong` on a PR Jingbong wasn't involved
+  with creates a new session based on the PR's branch — read-only by default,
+  or writable if a write skill is invoked. Subsequent mentions on that PR
+  resume that session.
 
 ### Base branch
 
@@ -72,15 +108,23 @@ and comment mode stops being a separate system.
 - **Graphite blocked-by stacking and parent-issue base resolution are
   removed.** Both assume one branch per issue, which no longer exists.
 
+### Legacy Linear agent-sessions
+
+- **Dropped.** Jingbong does not authorize `app:mentionable` /
+  `app:assignable`; all Linear work goes through comment mode. Removing the
+  Linear agent-session handlers and `cmt_` prefix hacks lets the codebase
+  converge on a single session and checkout model.
+
 ### Lifetimes
 
 - A session's worktree is disposable: it can be removed after a run and
   recreated from the recorded commit or branch on the next reply.
 - A writable session's branch is kept as long as it has a PR or unpushed
-  commits.
-- Issue status no longer decides when checkouts go away.
+  commits. Automated sweeping of abandoned writable branches is deferred.
+- Issue status no longer decides when checkouts go away (terminal-state
+  worktree deletion remains only as a backstop).
 
-### Skills (later phases)
+### Skills (Phases 3–4)
 
 - A skill becomes a session that invokes the skill as soon as it starts. The
   skill's frontmatter picks the mode (`mode: readonly` → read-only,
@@ -96,15 +140,14 @@ and comment mode stops being a separate system.
   `apps/cli/src/services/WorkerService.ts`), which calls
   `GitService.createGitWorktree`.
 - `GitService.createSingleRepoWorktree` names the branch after the issue,
-  resolves the base (`determineBaseBranch`: commit-ish → graphite → parent →
-  default), **reuses** any existing worktree at `<workspaceBaseDir>/<ISSUE-ID>`
-  or any worktree that has the branch checked out, otherwise fetches and runs
-  `git worktree add`. On any error it falls back to an empty directory with
-  `isGitWorktree: false`.
+  resolves the base, **reuses** any existing worktree at
+  `<workspaceBaseDir>/<ISSUE-ID>` or any worktree that has the branch checked
+  out, otherwise fetches and runs `git worktree add`. On any error it falls
+  back to an empty directory with `isGitWorktree: false`.
 - Layout: 1 repo → the worktree is the workspace; N repos → a parent folder
   with one worktree per repo, named after the repo (`workspace.repoPaths`).
-- Cleanup: only `handleIssueStateChangeMessage` (issue Done or Canceled), which
-  calls `GitService.deleteWorktree(<ISSUE-ID>)` under
+- Cleanup: `handleIssueStateChangeMessage` (issue Done or Canceled) calls
+  `GitService.deleteWorktree(<ISSUE-ID>)` under
   `getDefaultWorktreesDir(cyrusHome)`.
 - Sessions are persisted whole by `AgentSessionManager.serializeState` (minus
   the runner), so new fields on `CyrusAgentSession` survive restarts.
@@ -113,6 +156,11 @@ and comment mode stops being a separate system.
 - OpenCode ignores per-run permission rules unless run with `--standalone`
   (`OpenCodeRunnerConfig.standalone`). Readonly skills set it today; sessions
   don't.
+- GitHub webhooks already have transport and reply helpers in
+  `packages/github-event-transport` (`GitHubEventTransport`,
+  `GitHubCommentService`, `GitHubAppTokenProvider`), but `handleGitHubWebhook`
+  currently creates a throwaway `github-<deliveryId>` session per comment using
+  `createGitWorktree`.
 
 ### 3.2 Checkout on the session
 
@@ -128,13 +176,9 @@ type SessionCheckout =
 This is the durable state. `workspace` (path, `repoPaths`) stays, but becomes
 a cache of the checkout that can be rebuilt.
 
-Sessions created by the existing Linear agent-session and GitHub PR paths keep
-today's behaviour (no `checkout` field, issue-keyed worktree). Only comment
-sessions use the new model at first.
-
 ### 3.3 Workspace creation
 
-Add a session-scoped path to `GitService`, separate from `createGitWorktree`:
+Add a session-scoped path to `GitService`:
 
 ```ts
 createSessionCheckout(input: {
@@ -143,26 +187,38 @@ createSessionCheckout(input: {
 	repositories: RepositoryConfig[];
 	mode: "readonly" | "writable";
 	baseBranchOverrides?: Map<string, string>;
-	existing?: SessionCheckout;     // set when recreating for a follow-up
+	branchOverrides?: Map<string, string>; // optional existing remote branch per repo (for external PRs)
+	existing?: SessionCheckout;            // set when recreating for a follow-up
+	workspaceBaseDir?: string;
+	globalSetupScript?: string;
+	onRepoSetupHookEvent?: RepoSetupHookEventHandler;
 }): Promise<{ workspace: Workspace; checkout: SessionCheckout }>;
 ```
 
 For each repository:
 
 1. **Base:** the `[repo=…#ref]` override, otherwise `repo.baseBranch`.
-2. **New session:** `git fetch origin <base>`, then `rev-parse FETCH_HEAD`.
-   - Read-only: `git worktree add --detach <path> <commit>`.
-   - Writable: pick a unique branch name (local branches, `ls-remote`, and an
-     in-process set of names in use), then
+2. **New session:**
+   - Read-only: `git fetch origin <base>`, `rev-parse FETCH_HEAD`, then
+     `git worktree add --detach <path> <commit>`.
+   - Writable (new branch): `git fetch origin <base>`, `rev-parse FETCH_HEAD`,
+     pick a unique `jingbong/<stem>` branch name (checking local branches,
+     `ls-remote`, and an in-process set of in-flight names), then
      `git worktree add -b <branch> <path> <commit>`.
+   - Writable (existing remote branch via `branchOverrides`):
+     `git fetch origin <branch>`, `rev-parse FETCH_HEAD`, then
+     `git worktree add -B <branch> <path> <commit>` (recording `baseBranch`
+     from step 1 and `branch` from the override).
 3. **Follow-up** (`existing` set): if the worktree is still on disk, use it.
    Otherwise recreate it: read-only at the recorded `commit` (detached);
    writable by checking out the recorded `branch`. Never fetch or move the
-   base for an existing session.
-4. Copy `.worktreeinclude` files and run setup scripts as today, for writable
-   sessions. For read-only sessions, skip setup scripts (open question below).
-5. **No empty-directory fallback.** If a checkout fails, the session fails with
-   an error reply in the thread.
+   base for an existing session (PR branch fast-forward syncing before a
+   GitHub PR resume is handled explicitly in Phase 5).
+4. Copy `.worktreeinclude` files and run setup scripts as today for writable
+   sessions. Skip both for read-only sessions.
+5. **No empty-directory fallback.** If a checkout fails, roll back any
+   worktrees/branches created earlier in the same call and throw so the session
+   fails with an error reply in the thread.
 
 Layout: keep today's 1-repo vs N-repo shapes so prompts and runner `cwd`
 handling don't change. Paths go **under the issue folder**:
@@ -173,29 +229,30 @@ handling don't change. Paths go **under the issue folder**:
 ```
 
 Nesting under `<ISSUE-ID>` keeps the existing terminal-state cleanup working as
-a backstop (`deleteWorktree` already finds nested worktrees). `sessionKey` can
-be derived from the root comment ID (e.g. its first 8 characters).
+a backstop (`findWorktreesUnderPath` recurses up to depth 2 so it finds both
+1-repo and N-repo nested session worktrees). `sessionKey` is short and
+filesystem-safe (e.g. derived from the root comment ID or request ID).
 
 Remove `determineBaseBranch`'s graphite and parent-issue branches, together
-with `hasGraphiteLabel`, `fetchBlockingIssues` and the `graphite` label-prompt
-plumbing that only feeds them. Leave the commit-ish override and default.
+with `hasGraphiteLabel`, `GitService.fetchBlockingIssues`, and the `graphite` /
+`graphite-orchestrator` label-prompt plumbing that only feeds them. Leave the
+commit-ish override and default.
 
 ### 3.4 Wiring into session creation
 
-- Give `createCyrusAgentSession` a session mode argument. For comment sessions
-  it calls `createSessionCheckout` instead of `createWorkspace`, and stores
-  `checkout` on the session.
-- When a prompt arrives for an existing comment session whose worktree is gone
-  (removed after a run, or after a restart), recreate it from `checkout`
-  before resuming the runner.
-- Replace the fake-webhook calls in `CommentModeHandler` with an internal
-  `startSession(request)` / `promptSession(request)` API that both the Linear
-  agent-session handlers and comment mode call. The request carries the mode,
-  which removes the need for `isCommentSessionId` checks in `EdgeWorker`.
+- Drop Linear agent-session delegation/prompt handlers (`AgentSessionCreated`,
+  `AgentSessionPrompted`, `issueUnassignedFromYou`, etc.).
+- Give session creation an internal `startSession(request)` /
+  `promptSession(request)` API carrying the session mode, replacing the fake
+  webhooks and `isCommentSessionId` checks in `EdgeWorker`.
+- Call `createSessionCheckout` and store `checkout` on `CyrusAgentSession`.
+- When a prompt arrives for an existing session whose worktree is gone (removed
+  after a run, or after a restart), recreate it from `checkout` before resuming
+  the runner.
 - Move comment-thread reply posting out of `LinearIssueTrackerService`'s
   `cmt_` prefix check into a `CommentThreadActivitySink` implementing
   `IActivitySink` (`packages/edge-worker/src/sinks/`), set per session through
-  `AgentSessionManager.setActivitySink`, as GitHub sessions already do.
+  `AgentSessionManager.setActivitySink`.
 
 ### 3.5 Enforcing read-only
 
@@ -211,47 +268,52 @@ Two layers, both required:
 
 ### 3.6 Cleanup
 
-- After each run of a session, remove its worktree (`git worktree remove
-  --force`, then `git worktree prune`). The next reply recreates it.
-- Writable branches are not deleted by this. Deleting branches with no PR and
-  no unpushed commits is a separate sweep (open question below).
+- After each run of a session, remove its worktree (`removeSessionWorktree`:
+  `git worktree remove --force`, delete the session directory, then
+  `git worktree prune`). The next reply recreates it.
+- Writable branches are not deleted by this. Automated sweeping of abandoned
+  branches (no PR and no unpushed commits) is deferred.
 - The issue terminal-state cleanup stays as a backstop.
 
 ### 3.7 Phases
 
-1. **Checkout model.** `SessionCheckout`, `createSessionCheckout`, removal of
-   graphite/parent base resolution, no empty-dir fallback. Unit tests on
-   `GitService` against a temporary repo with a bare remote.
-2. **Read-only comment sessions.** Session mode, internal start/prompt API,
-   `CommentThreadActivitySink`, read-only tool and sandbox enforcement,
-   recreate-on-follow-up, remove-after-run.
+1. **Checkout model.** `SessionCheckout`, `createSessionCheckout` (readonly,
+   writable new branch, writable existing branch) and `removeSessionWorktree`,
+   removal of graphite/parent base resolution, no empty-dir fallback. Real-git
+   unit tests on `GitService` against temporary repos with bare remotes.
+2. **Drop Linear agent-sessions & wire read-only comment sessions.** Remove
+   Linear agent-session handlers and `cmt_` prefix hacks; internal
+   `startSession` / `promptSession` API; `CommentThreadActivitySink`;
+   read-only tool and sandbox enforcement (configured runner, OpenCode
+   `standalone: true`); recreate-on-follow-up and remove-after-run.
 3. **Readonly skills as sessions.** `cp`, `opt` and 🤔 start read-only
-   sessions that invoke the skill. Needs: a per-request session ID (a skill
-   asked inside an existing thread can't reuse that thread's `cmt_` ID; a 🤔
-   run has no thread yet), output shaping (`<<<reply>>>` splitting, new
-   thread, open-question threads) in the sink, and the skills' issue-thread
-   prompt (`formatIssueThread`). Delete most of `runReadonlySkill`.
-4. **Writable comment sessions** on the branch-per-session model.
-5. **`build` as a writable session.** Bubblewrap, secret stripping, no
-   `git push` / `gh` for the agent, and the commit/push/PR step as the GitHub
-   App become properties of the session profile and an on-complete hook. This
-   must not weaken `build`'s current isolation.
+   sessions that invoke the skill. Needs: per-request session IDs plus a
+   persisted `rootCommentId -> sessionId` map (so `thread: new` and 🤔 threads
+   become resumable once their first reply is posted, and skills invoked inside
+   an existing thread don't hijack that thread's session), output shaping
+   (`<<<reply>>>` splitting, new thread, open-question threads) in the sink,
+   and the skills' issue-thread prompt (`formatIssueThread`). Delete
+   `runReadonlySkill`.
+4. **`build` as a writable session.** Generalize `build`'s bubblewrap sandbox,
+   secret stripping, no `git push` / `gh` for the agent, private-repo mention
+   scrubbing, and GitHub App commit/push/PR step into the writable session
+   profile and on-complete hook, without weakening `build`'s current isolation.
+   Persist `owner/repo#prNumber -> sessionId` when PRs are opened.
+5. **GitHub PR sessions & cleanup.** Keep `cyrus-github-event-transport` /
+   token resolution / per-PR queueing, and replace `handleGitHubWebhook`'s
+   throwaway session wiring with the unified session model:
+   - Mention on a Jingbong-created PR → look up `owner/repo#prNumber`, sync
+     `origin/<branch>`, resume the writable session, commit/push updates as the
+     GitHub App, and reply on the GitHub PR comment/review thread.
+   - Mention on an external PR → create a new session checked out on `headRef`
+     (read-only by default; writable when a PR write skill is invoked) and
+     record `owner/repo#prNumber -> sessionId`.
+   - Remove legacy `createGitWorktree` once no callers remain.
 
-## 4. Open questions
+## 4. Deferred items
 
-- **Which mode does a plain `@jingbong <text>` get?** Today it is a writable
-  session. Options: keep it writable; make it read-only and add an explicit
-  way to ask for changes; or decide by content. Recommendation: read-only by
-  default, writable only through `build` (or an explicit command), so nothing
-  edits code without being asked to.
-- **Setup scripts in read-only sessions.** Skipping them keeps snapshots fast
-  and side-effect free, but a read-only agent may need installed dependencies
-  to run analysis tools. Moot while read-only sessions have no `Bash`.
-- **Branch sweep.** When and how to delete writable branches that have no PR
-  and no unpushed commits.
-- **Runner for read-only sessions.** Normal runner selection, or always
-  OpenCode as the readonly skills do today.
-- **The Linear agent-session and GitHub PR paths.** If Jingbong never
-  authorizes `app:mentionable` / `app:assignable`, the delegation and @mention
-  agent-session paths are dead code and could move to the new model or be
-  removed, rather than kept on the old one.
+- **Branch sweep:** Automated pruning of abandoned writable `jingbong/*`
+  branches that have no PR and no unpushed commits.
+- **PR write skills:** Explicit write skills for making edits on external
+  GitHub PRs (supported by the checkout/session model from Phase 1/5, skills
+  authored later).

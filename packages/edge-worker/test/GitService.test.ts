@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GitService } from "../src/GitService.js";
 
 vi.mock("node:child_process", () => ({
+	execFile: vi.fn(),
 	execSync: vi.fn(),
 	spawn: vi.fn(),
 }));
@@ -1778,7 +1779,7 @@ describe("GitService", () => {
 	});
 
 	describe("determineBaseBranch", () => {
-		it("returns default base branch when no graphite label and no parent", async () => {
+		it("returns default base branch when no override is given", async () => {
 			const issue = makeIssue();
 			const repository = makeRepository();
 
@@ -1788,143 +1789,42 @@ describe("GitService", () => {
 			expect(result.source).toBe("default");
 		});
 
-		it("uses parent branch when parent exists", async () => {
+		it("returns commit-ish override when provided", async () => {
+			const issue = makeIssue();
+			const repository = makeRepository();
+
+			const result = await gitService.determineBaseBranch(
+				issue,
+				repository,
+				"release/v2",
+			);
+
+			expect(result.branch).toBe("release/v2");
+			expect(result.source).toBe("commit-ish");
+			expect(result.detail).toContain("release/v2");
+		});
+
+		it("ignores parent issue and graphite labels and uses repository default", async () => {
 			const issue = makeIssue({
 				parent: Promise.resolve({
 					identifier: "ENG-96",
 					title: "Parent issue",
 					branchName: "cyrustester/eng-96-parent-issue",
 				}),
-			});
-			const repository = makeRepository();
-
-			// Mock branchExists to return true for parent branch
-			mockExecSync.mockImplementation((cmd: any) => {
-				const cmdStr = String(cmd);
-				if (
-					cmdStr.includes(
-						'git rev-parse --verify "cyrustester/eng-96-parent-issue"',
-					)
-				) {
-					return Buffer.from("abc123\n");
-				}
-				throw new Error("not found");
-			});
-
-			const result = await gitService.determineBaseBranch(issue, repository);
-
-			expect(result.branch).toBe("cyrustester/eng-96-parent-issue");
-			expect(result.source).toBe("parent-issue");
-			expect(result.detail).toContain("ENG-96");
-		});
-
-		it("uses blocking issue branch when graphite label is present (priority over parent)", async () => {
-			const blockingIssue = {
-				identifier: "ENG-95",
-				title: "Blocking issue",
-				branchName: "cyrustester/eng-95-blocking",
-			};
-
-			const issue = makeIssue({
-				parent: Promise.resolve({
-					identifier: "ENG-96",
-					title: "Parent issue",
-					branchName: "cyrustester/eng-96-parent",
-				}),
-				labels: () =>
-					Promise.resolve({
-						nodes: [{ name: "graphite" }],
-					}),
+				labels: () => Promise.resolve({ nodes: [{ name: "graphite" }] }),
 				inverseRelations: () =>
 					Promise.resolve({
 						nodes: [
 							{
 								type: "blocks",
-								issue: Promise.resolve(blockingIssue),
+								issue: Promise.resolve({
+									identifier: "ENG-95",
+									title: "Blocking issue",
+									branchName: "cyrustester/eng-95-blocking",
+								}),
 							},
 						],
 					}),
-			});
-			const repository = makeRepository();
-
-			// Mock branchExists to return true for blocking branch
-			mockExecSync.mockImplementation((cmd: any) => {
-				const cmdStr = String(cmd);
-				if (
-					cmdStr.includes(
-						'git rev-parse --verify "cyrustester/eng-95-blocking"',
-					)
-				) {
-					return Buffer.from("abc123\n");
-				}
-				throw new Error("not found");
-			});
-
-			const result = await gitService.determineBaseBranch(issue, repository);
-
-			expect(result.branch).toBe("cyrustester/eng-95-blocking");
-			expect(result.source).toBe("graphite-blocked-by");
-			expect(result.detail).toContain("ENG-95");
-			expect(mockLogger.info).toHaveBeenCalledWith(
-				expect.stringContaining("blocking issue branch"),
-			);
-		});
-
-		it("falls back to parent when blocking branch does not exist", async () => {
-			const blockingIssue = {
-				identifier: "ENG-95",
-				title: "Blocking issue",
-				branchName: "cyrustester/eng-95-blocking",
-			};
-
-			const issue = makeIssue({
-				parent: Promise.resolve({
-					identifier: "ENG-96",
-					title: "Parent issue",
-					branchName: "cyrustester/eng-96-parent",
-				}),
-				labels: () =>
-					Promise.resolve({
-						nodes: [{ name: "graphite" }],
-					}),
-				inverseRelations: () =>
-					Promise.resolve({
-						nodes: [
-							{
-								type: "blocks",
-								issue: Promise.resolve(blockingIssue),
-							},
-						],
-					}),
-			});
-			const repository = makeRepository();
-
-			// Mock branchExists: blocking branch doesn't exist, parent does
-			mockExecSync.mockImplementation((cmd: any) => {
-				const cmdStr = String(cmd);
-				if (
-					cmdStr.includes('git rev-parse --verify "cyrustester/eng-96-parent"')
-				) {
-					return Buffer.from("abc123\n");
-				}
-				throw new Error("not found");
-			});
-
-			const result = await gitService.determineBaseBranch(issue, repository);
-
-			expect(result.branch).toBe("cyrustester/eng-96-parent");
-			expect(result.source).toBe("parent-issue");
-			expect(result.detail).toContain("ENG-96");
-		});
-
-		it("falls back to default when no graphite blockers and no parent", async () => {
-			const issue = makeIssue({
-				labels: () =>
-					Promise.resolve({
-						nodes: [{ name: "graphite" }],
-					}),
-				// graphite label present but no blocking issues
-				inverseRelations: () => Promise.resolve({ nodes: [] }),
 			});
 			const repository = makeRepository();
 
@@ -1932,128 +1832,6 @@ describe("GitService", () => {
 
 			expect(result.branch).toBe("main");
 			expect(result.source).toBe("default");
-		});
-
-		it("uses custom graphite label config", async () => {
-			const blockingIssue = {
-				identifier: "ENG-95",
-				title: "Blocking",
-				branchName: "eng-95-branch",
-			};
-
-			const issue = makeIssue({
-				labels: () =>
-					Promise.resolve({
-						nodes: [{ name: "custom-graphite" }],
-					}),
-				inverseRelations: () =>
-					Promise.resolve({
-						nodes: [
-							{
-								type: "blocks",
-								issue: Promise.resolve(blockingIssue),
-							},
-						],
-					}),
-			});
-			const repository = makeRepository({
-				labelPrompts: {
-					graphite: { labels: ["custom-graphite"] },
-				},
-			});
-
-			mockExecSync.mockImplementation((cmd: any) => {
-				const cmdStr = String(cmd);
-				if (cmdStr.includes('git rev-parse --verify "eng-95-branch"')) {
-					return Buffer.from("abc123\n");
-				}
-				throw new Error("not found");
-			});
-
-			const result = await gitService.determineBaseBranch(issue, repository);
-
-			expect(result.branch).toBe("eng-95-branch");
-			expect(result.source).toBe("graphite-blocked-by");
-			expect(result.detail).toContain("ENG-95");
-		});
-	});
-
-	describe("hasGraphiteLabel", () => {
-		it("returns true when issue has graphite label", async () => {
-			const issue = makeIssue({
-				labels: () =>
-					Promise.resolve({
-						nodes: [{ name: "graphite" }],
-					}),
-			});
-			const repository = makeRepository();
-
-			const result = await gitService.hasGraphiteLabel(issue, repository);
-
-			expect(result).toBe(true);
-		});
-
-		it("returns false when issue does not have graphite label", async () => {
-			const issue = makeIssue({
-				labels: () =>
-					Promise.resolve({
-						nodes: [{ name: "bug" }],
-					}),
-			});
-			const repository = makeRepository();
-
-			const result = await gitService.hasGraphiteLabel(issue, repository);
-
-			expect(result).toBe(false);
-		});
-	});
-
-	describe("fetchBlockingIssues", () => {
-		it("returns blocking issues from inverse relations", async () => {
-			const blockingIssue = {
-				identifier: "ENG-95",
-				title: "Blocker",
-			};
-			const issue = makeIssue({
-				inverseRelations: () =>
-					Promise.resolve({
-						nodes: [
-							{
-								type: "blocks",
-								issue: Promise.resolve(blockingIssue),
-							},
-							{
-								type: "related",
-								issue: Promise.resolve({ identifier: "ENG-94" }),
-							},
-						],
-					}),
-			});
-
-			const result = await gitService.fetchBlockingIssues(issue);
-
-			expect(result).toHaveLength(1);
-			expect(result[0]!.identifier).toBe("ENG-95");
-		});
-
-		it("returns empty array when no inverse relations", async () => {
-			const issue = makeIssue({
-				inverseRelations: () => Promise.resolve({ nodes: [] }),
-			});
-
-			const result = await gitService.fetchBlockingIssues(issue);
-
-			expect(result).toHaveLength(0);
-		});
-
-		it("returns empty array when inverse relations fails", async () => {
-			const issue = makeIssue({
-				inverseRelations: () => Promise.reject(new Error("network error")),
-			});
-
-			const result = await gitService.fetchBlockingIssues(issue);
-
-			expect(result).toHaveLength(0);
 		});
 	});
 });

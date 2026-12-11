@@ -1,4 +1,4 @@
-import { execSync, spawn } from "node:child_process";
+import { execFile, execSync, spawn } from "node:child_process";
 import {
 	existsSync,
 	mkdirSync,
@@ -8,17 +8,58 @@ import {
 	statSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join, resolve as pathResolve } from "node:path";
+import { basename, dirname, join, resolve as pathResolve } from "node:path";
 
 import type {
 	BaseBranchResolution,
 	Issue,
+	ReadonlyRepoCheckout,
 	RepoSetupHookEventHandler,
 	RepositoryConfig,
+	SessionCheckout,
 	Workspace,
+	WritableRepoCheckout,
 } from "cyrus-core";
 import { createLogger, getDefaultWorktreesDir, type ILogger } from "cyrus-core";
 import { WorktreeIncludeService } from "./WorktreeIncludeService.js";
+
+/**
+ * Tracks writable branch names claimed in-process so concurrent
+ * createSessionCheckout calls cannot pick the same branch name while git
+ * commands are in flight. Entries are released only if worktree creation fails
+ * and rolls back. Keyed by `<resolvedRepoPath>\0<branchName>`.
+ */
+const claimedSessionBranches = new Set<string>();
+
+export interface CreateSessionCheckoutInput {
+	/** Short, filesystem-safe, unique identifier per session */
+	sessionKey: string;
+	issue: Issue;
+	repositories: RepositoryConfig[];
+	mode: "readonly" | "writable";
+	/** Per-repo base branch overrides from [repo=name#ref] syntax */
+	baseBranchOverrides?: Map<string, string>;
+	/**
+	 * Optional existing remote branch per repo for new writable sessions that
+	 * target an already-existing branch (e.g. an external GitHub PR's head branch)
+	 * instead of minting a new `jingbong/<stem>` branch.
+	 */
+	branchOverrides?: Map<string, string>;
+	/** Set when reusing or recreating a checkout for a follow-up prompt */
+	existing?: SessionCheckout;
+	/**
+	 * Override workspace base directory. Required for 0-repo checkouts.
+	 * For 1+ repos, defaults to the first repository's workspaceBaseDir.
+	 */
+	workspaceBaseDir?: string;
+	globalSetupScript?: string;
+	onRepoSetupHookEvent?: RepoSetupHookEventHandler;
+}
+
+export interface CreateSessionCheckoutResult {
+	workspace: Workspace;
+	checkout: SessionCheckout;
+}
 
 export interface CreateGitWorktreeOptions {
 	globalSetupScript?: string;
@@ -31,7 +72,7 @@ export interface CreateGitWorktreeOptions {
 	workspaceBaseDir?: string;
 	/**
 	 * Per-repo base branch overrides from [repo=name#branch] syntax.
-	 * Takes highest priority over graphite, parent, and default base branches.
+	 * Takes highest priority over default base branches.
 	 */
 	baseBranchOverrides?: Map<string, string>;
 }
@@ -371,13 +412,142 @@ export class GitService {
 	}
 
 	/**
+	 * Build the writable branch stem for an issue: Linear's suggested branch name
+	 * with its user prefix swapped for "jingbong/" (falling back to the issue
+	 * identifier).
+	 */
+	public buildSessionBranchStem(
+		branchName: string | null | undefined,
+		identifier: string,
+	): string {
+		const linearName = String(branchName || "")
+			.split("/")
+			.pop()!
+			.replace(/[^A-Za-z0-9._-]+/g, "-")
+			.replace(/^-+|-+$/g, "");
+		const stem = this.sanitizeBranchName(linearName || identifier);
+		return `jingbong/${stem || this.sanitizeBranchName(identifier)}`;
+	}
+
+	/**
+	 * Run a git command asynchronously with explicit argv (no shell interpolation).
+	 */
+	private runGit(
+		cwd: string,
+		args: string[],
+		timeoutMs = 120_000,
+	): Promise<string> {
+		return new Promise((resolve, reject) => {
+			execFile(
+				"git",
+				args,
+				{
+					cwd,
+					encoding: "utf8",
+					maxBuffer: 64 * 1024 * 1024,
+					timeout: timeoutMs,
+				},
+				(error, stdout, stderr) => {
+					if (error) {
+						const detail = stderr?.trim() || error.message;
+						reject(new Error(`git ${args.join(" ")} failed: ${detail}`));
+						return;
+					}
+					resolve(stdout.trim());
+				},
+			);
+		});
+	}
+
+	/**
+	 * Check whether a branch name already exists locally or on `origin`.
+	 */
+	private async isBranchTaken(
+		branchName: string,
+		repoPath: string,
+	): Promise<boolean> {
+		try {
+			await this.runGit(repoPath, [
+				"show-ref",
+				"--verify",
+				"--quiet",
+				`refs/heads/${branchName}`,
+			]);
+			return true;
+		} catch {
+			// Not present locally; check remote
+		}
+
+		const remoteOutput = await this.runGit(repoPath, [
+			"ls-remote",
+			"--heads",
+			"origin",
+			`refs/heads/${branchName}`,
+		]);
+		return remoteOutput.length > 0;
+	}
+
+	/**
+	 * Pick a writable branch name (`jingbong/<stem>`, or `-2`, `-3`, …) that is
+	 * unused locally, on `origin`, and across branches claimed in this process,
+	 * and reserve it in `claimedSessionBranches`.
+	 */
+	private async reserveUniqueSessionBranch(
+		issue: Issue,
+		repositories: RepositoryConfig[],
+	): Promise<{ branch: string; release: () => void }> {
+		const stem = this.buildSessionBranchStem(
+			issue.branchName,
+			issue.identifier,
+		);
+		const repoKeys = repositories.map((repo) =>
+			pathResolve(repo.repositoryPath),
+		);
+
+		for (let n = 1; ; n++) {
+			const candidate = n === 1 ? stem : `${stem}-${n}`;
+			const keys = repoKeys.map((rk) => `${rk}\0${candidate}`);
+			if (keys.some((key) => claimedSessionBranches.has(key))) {
+				continue;
+			}
+
+			let taken = false;
+			for (const repo of repositories) {
+				if (await this.isBranchTaken(candidate, repo.repositoryPath)) {
+					taken = true;
+					break;
+				}
+			}
+			if (taken) {
+				continue;
+			}
+
+			// Re-check synchronously after awaits so concurrent callers cannot claim
+			// the same candidate before git creates the local ref.
+			if (keys.some((key) => claimedSessionBranches.has(key))) {
+				continue;
+			}
+
+			for (const key of keys) {
+				claimedSessionBranches.add(key);
+			}
+			return {
+				branch: candidate,
+				release: () => {
+					for (const key of keys) {
+						claimedSessionBranches.delete(key);
+					}
+				},
+			};
+		}
+	}
+
+	/**
 	 * Determine the base branch for an issue with full resolution info.
 	 *
 	 * Priority order:
 	 * 0. Explicit override from [repo=name#branch] syntax
-	 * 1. Graphite blocked-by relationship
-	 * 2. Parent issue branch
-	 * 3. Repository default base branch
+	 * 1. Repository default base branch
 	 *
 	 * @param baseBranchOverride Optional override from [repo=name#branch] syntax (highest priority)
 	 */
@@ -386,7 +556,6 @@ export class GitService {
 		repository: RepositoryConfig,
 		baseBranchOverride?: string,
 	): Promise<BaseBranchResolution> {
-		// Priority 0: Explicit override from [repo=name#branch] syntax
 		if (baseBranchOverride) {
 			this.logger.info(
 				`Using commit-ish override '${baseBranchOverride}' as base branch for ${issue.identifier} in repo ${repository.name}`,
@@ -398,97 +567,6 @@ export class GitService {
 			};
 		}
 
-		// Priority 1: Check graphite blocked-by relationship
-		try {
-			const isGraphiteIssue = await this.hasGraphiteLabel(issue, repository);
-
-			if (isGraphiteIssue) {
-				const blockingIssues = await this.fetchBlockingIssues(issue);
-
-				if (blockingIssues.length > 0) {
-					const blockingIssue = blockingIssues[0]!;
-					this.logger.info(
-						`Issue ${issue.identifier} has graphite label and is blocked by ${blockingIssue.identifier}`,
-					);
-
-					const blockingRawBranchName =
-						blockingIssue.branchName ||
-						`${blockingIssue.identifier}-${(blockingIssue.title ?? "")
-							.toLowerCase()
-							.replace(/\s+/g, "-")
-							.substring(0, 30)}`;
-					const blockingBranchName = this.sanitizeBranchName(
-						blockingRawBranchName,
-					);
-
-					const blockingBranchExists = await this.branchExists(
-						blockingBranchName,
-						repository.repositoryPath,
-					);
-
-					if (blockingBranchExists) {
-						this.logger.info(
-							`Using blocking issue branch '${blockingBranchName}' as base for Graphite-stacked issue ${issue.identifier}`,
-						);
-						return {
-							branch: blockingBranchName,
-							source: "graphite-blocked-by",
-							detail: `blocked by ${blockingIssue.identifier}`,
-						};
-					}
-					this.logger.info(
-						`Blocking issue branch '${blockingBranchName}' not found, falling back to parent/default`,
-					);
-				}
-			}
-		} catch (_error) {
-			this.logger.info(
-				`Failed to check graphite label for ${issue.identifier}, falling back to parent/default`,
-			);
-		}
-
-		// Priority 2: Check parent issue
-		try {
-			const parent = await (issue as any).parent;
-			if (parent) {
-				this.logger.info(
-					`Issue ${issue.identifier} has parent: ${parent.identifier}`,
-				);
-
-				const parentRawBranchName =
-					parent.branchName ||
-					`${parent.identifier}-${parent.title
-						?.toLowerCase()
-						.replace(/\s+/g, "-")
-						.substring(0, 30)}`;
-				const parentBranchName = this.sanitizeBranchName(parentRawBranchName);
-
-				const parentBranchExists = await this.branchExists(
-					parentBranchName,
-					repository.repositoryPath,
-				);
-
-				if (parentBranchExists) {
-					this.logger.info(
-						`Using parent issue branch '${parentBranchName}' as base for sub-issue ${issue.identifier}`,
-					);
-					return {
-						branch: parentBranchName,
-						source: "parent-issue",
-						detail: `parent ${parent.identifier}`,
-					};
-				}
-				this.logger.info(
-					`Parent branch '${parentBranchName}' not found, using default base branch '${repository.baseBranch}'`,
-				);
-			}
-		} catch (_error) {
-			this.logger.info(
-				`No parent issue found for ${issue.identifier}, using default base branch '${repository.baseBranch}'`,
-			);
-		}
-
-		// Priority 3: Repository default
 		return {
 			branch: repository.baseBranch,
 			source: "default",
@@ -496,67 +574,503 @@ export class GitService {
 	}
 
 	/**
-	 * Check if an issue has the graphite label
+	 * Create or recreate a session-scoped checkout under
+	 * `<worktreesDir>/<ISSUE-ID>/<sessionKey>/` (1 repo) or
+	 * `<worktreesDir>/<ISSUE-ID>/<sessionKey>/<repoName>/` (N repos).
+	 *
+	 * - New read-only session: fetches `<base>` from `origin`, records `FETCH_HEAD`,
+	 *   checks out detached HEAD at that commit, and skips setup scripts.
+	 * - New writable session: fetches `<base>` from `origin`, picks a unique branch
+	 *   name (`jingbong/<stem>`, `-2`, `-3`, …), checks out `-b <branch> <commit>`,
+	 *   copies `.worktreeinclude` files, and runs setup scripts.
+	 * - Follow-up (`existing` set): reuses worktrees still on disk or recreates
+	 *   missing worktrees from the recorded commit (readonly) / branch (writable),
+	 *   never fetching or moving the base.
+	 * - Never falls back to an empty directory on error.
 	 */
-	async hasGraphiteLabel(
-		issue: Issue,
-		repository: RepositoryConfig,
-	): Promise<boolean> {
-		const graphiteConfig = repository.labelPrompts?.graphite;
-		const graphiteLabels = Array.isArray(graphiteConfig)
-			? graphiteConfig
-			: (graphiteConfig?.labels ?? ["graphite"]);
+	async createSessionCheckout(
+		input: CreateSessionCheckoutInput,
+	): Promise<CreateSessionCheckoutResult> {
+		const {
+			sessionKey,
+			issue,
+			repositories,
+			mode,
+			baseBranchOverrides,
+			branchOverrides,
+			existing,
+			workspaceBaseDir: overrideBaseDir,
+			globalSetupScript,
+			onRepoSetupHookEvent,
+		} = input;
 
-		const issueLabels = await this.fetchIssueLabels(issue);
-		return graphiteLabels.some((label: string) => issueLabels.includes(label));
-	}
+		if (
+			!sessionKey ||
+			sessionKey === "." ||
+			sessionKey === ".." ||
+			!/^[A-Za-z0-9._-]+$/.test(sessionKey)
+		) {
+			throw new Error(`Invalid sessionKey: "${sessionKey}"`);
+		}
 
-	/**
-	 * Fetch issues that block this issue (i.e., issues this one is "blocked by").
-	 * Uses the inverseRelations field with type "blocks".
-	 */
-	async fetchBlockingIssues(issue: Issue): Promise<Issue[]> {
-		try {
-			const inverseRelations = await issue.inverseRelations();
-			if (!inverseRelations?.nodes) {
-				return [];
+		if (existing && existing.mode !== mode) {
+			throw new Error(
+				`Session checkout mode mismatch: existing is "${existing.mode}", requested "${mode}"`,
+			);
+		}
+
+		if (repositories.length === 0) {
+			const baseDir = overrideBaseDir;
+			if (!baseDir) {
+				throw new Error(
+					"workspaceBaseDir is required when no repositories are provided",
+				);
 			}
+			const workspacePath = join(baseDir, issue.identifier, sessionKey);
+			mkdirSync(workspacePath, { recursive: true });
+			if (mode === "writable" && globalSetupScript) {
+				await this.runSetupScript(
+					globalSetupScript,
+					"global",
+					workspacePath,
+					issue,
+				);
+			}
+			const checkout: SessionCheckout =
+				existing ??
+				(mode === "readonly"
+					? { mode: "readonly", repos: {} }
+					: { mode: "writable", repos: {} });
+			return {
+				workspace: {
+					path: workspacePath,
+					isGitWorktree: false,
+				},
+				checkout,
+			};
+		}
 
-			const blockingIssues: Issue[] = [];
+		const baseDir = overrideBaseDir ?? repositories[0]!.workspaceBaseDir;
+		const sessionRootPath = join(baseDir, issue.identifier, sessionKey);
+		const isMultiRepo = repositories.length > 1;
+		const getTargetPath = (repo: RepositoryConfig) =>
+			isMultiRepo ? join(sessionRootPath, repo.name) : sessionRootPath;
 
-			for (const relation of inverseRelations.nodes) {
-				if (relation.type === "blocks") {
-					const blockingIssue = await relation.issue;
-					if (blockingIssue) {
-						blockingIssues.push(blockingIssue);
+		// Verify every repository path is a git repository up front
+		for (const repo of repositories) {
+			try {
+				await this.runGit(repo.repositoryPath, ["rev-parse", "--git-dir"]);
+			} catch {
+				throw new Error(`${repo.repositoryPath} is not a git repository`);
+			}
+		}
+
+		const createdWorktrees: Array<{
+			repoPath: string;
+			wtPath: string;
+			createdBranch?: string;
+		}> = [];
+
+		const rollbackCreatedWorktrees = async () => {
+			for (const entry of createdWorktrees.reverse()) {
+				try {
+					await this.runGit(
+						entry.repoPath,
+						["worktree", "remove", "--force", entry.wtPath],
+						30_000,
+					);
+				} catch {
+					try {
+						rmSync(entry.wtPath, { recursive: true, force: true });
+					} catch {
+						// Best-effort cleanup
+					}
+				}
+				try {
+					await this.runGit(entry.repoPath, ["worktree", "prune"], 10_000);
+				} catch {
+					// Best-effort cleanup
+				}
+				if (entry.createdBranch) {
+					try {
+						await this.runGit(
+							entry.repoPath,
+							["branch", "-D", entry.createdBranch],
+							10_000,
+						);
+					} catch {
+						// Best-effort cleanup
 					}
 				}
 			}
+		};
 
-			this.logger.debug(
-				`Issue ${issue.identifier} is blocked by ${blockingIssues.length} issue(s): ${blockingIssues.map((i) => i.identifier).join(", ") || "none"}`,
-			);
+		// Follow-up: reuse or recreate from recorded checkout without fetching
+		if (existing) {
+			for (const repo of repositories) {
+				if (!existing.repos[repo.id]) {
+					throw new Error(
+						`Existing session checkout is missing repository "${repo.id}" (${repo.name})`,
+					);
+				}
+			}
 
-			return blockingIssues;
-		} catch (error) {
-			this.logger.error(
-				`Failed to fetch blocking issues for ${issue.identifier}:`,
-				error,
-			);
-			return [];
+			const repoPaths: Record<string, string> = {};
+			const resolvedBaseBranches: Record<string, BaseBranchResolution> = {};
+			const recreatedRepos: Array<{ repo: RepositoryConfig; wtPath: string }> =
+				[];
+
+			try {
+				if (isMultiRepo) {
+					mkdirSync(sessionRootPath, { recursive: true });
+				}
+
+				for (const repo of repositories) {
+					const wtPath = getTargetPath(repo);
+					const record = existing.repos[repo.id]!;
+					const override = baseBranchOverrides?.get(repo.id);
+					resolvedBaseBranches[repo.id] =
+						override && override === record.baseBranch
+							? {
+									branch: record.baseBranch,
+									source: "commit-ish",
+									detail: `[repo=...#${override}]`,
+								}
+							: record.baseBranch !== repo.baseBranch
+								? {
+										branch: record.baseBranch,
+										source: "commit-ish",
+										detail: `[repo=...#${record.baseBranch}]`,
+									}
+								: { branch: record.baseBranch, source: "default" };
+					repoPaths[repo.id] = wtPath;
+
+					if (this.isGitWorktree(wtPath)) {
+						this.logger.info(
+							`Reusing existing session worktree at ${wtPath} for ${repo.name}`,
+						);
+						continue;
+					}
+
+					// Prune stale worktree entries in case the directory was removed externally
+					try {
+						await this.runGit(
+							repo.repositoryPath,
+							["worktree", "prune"],
+							10_000,
+						);
+					} catch {
+						// Best-effort prune
+					}
+
+					mkdirSync(dirname(wtPath), { recursive: true });
+
+					if (existing.mode === "readonly") {
+						const roRecord = existing.repos[repo.id]!;
+						this.logger.info(
+							`Recreating read-only worktree at ${wtPath} at ${roRecord.commit}`,
+						);
+						await this.runGit(repo.repositoryPath, [
+							"worktree",
+							"add",
+							"--detach",
+							wtPath,
+							roRecord.commit,
+						]);
+					} else {
+						const rwRecord = existing.repos[repo.id]!;
+						this.logger.info(
+							`Recreating writable worktree at ${wtPath} on branch ${rwRecord.branch}`,
+						);
+						await this.runGit(repo.repositoryPath, [
+							"worktree",
+							"add",
+							wtPath,
+							rwRecord.branch,
+						]);
+					}
+
+					createdWorktrees.push({ repoPath: repo.repositoryPath, wtPath });
+					recreatedRepos.push({ repo, wtPath });
+				}
+			} catch (error) {
+				await rollbackCreatedWorktrees();
+				throw error;
+			}
+
+			if (existing.mode === "writable" && recreatedRepos.length > 0) {
+				if (isMultiRepo && globalSetupScript) {
+					await this.runSetupScript(
+						globalSetupScript,
+						"global",
+						sessionRootPath,
+						issue,
+					);
+				}
+				for (const { repo, wtPath } of recreatedRepos) {
+					await this.worktreeIncludeService.copyIgnoredFiles(
+						repo.repositoryPath,
+						wtPath,
+					);
+					if (!isMultiRepo && globalSetupScript) {
+						await this.runSetupScript(
+							globalSetupScript,
+							"global",
+							wtPath,
+							issue,
+						);
+					}
+					await this.runRepoSetupScript(
+						wtPath,
+						issue,
+						repo.name,
+						onRepoSetupHookEvent,
+					);
+				}
+			}
+
+			return {
+				workspace: isMultiRepo
+					? {
+							path: sessionRootPath,
+							isGitWorktree: true,
+							repoPaths,
+							resolvedBaseBranches,
+						}
+					: {
+							path: sessionRootPath,
+							isGitWorktree: true,
+							resolvedBaseBranches,
+						},
+				checkout: existing,
+			};
 		}
+
+		// New session: fetch base branch (or existing target branch for PR writable
+		// checkouts) for every repo and resolve FETCH_HEAD
+		const prepared: Array<{
+			repo: RepositoryConfig;
+			resolution: BaseBranchResolution;
+			commit: string;
+			wtPath: string;
+			existingTargetBranch?: string;
+		}> = [];
+
+		for (const repo of repositories) {
+			const resolution = await this.determineBaseBranch(
+				issue,
+				repo,
+				baseBranchOverrides?.get(repo.id),
+			);
+			const existingTargetBranch =
+				mode === "writable" ? branchOverrides?.get(repo.id) : undefined;
+			const refToFetch = existingTargetBranch ?? resolution.branch;
+			await this.runGit(repo.repositoryPath, ["fetch", "origin", refToFetch]);
+			const commit = await this.runGit(repo.repositoryPath, [
+				"rev-parse",
+				"FETCH_HEAD",
+			]);
+			prepared.push({
+				repo,
+				resolution,
+				commit,
+				wtPath: getTargetPath(repo),
+				existingTargetBranch,
+			});
+		}
+
+		const reposNeedingNewBranch =
+			mode === "writable"
+				? prepared
+						.filter((entry) => !entry.existingTargetBranch)
+						.map((entry) => entry.repo)
+				: [];
+		const reservation =
+			reposNeedingNewBranch.length > 0
+				? await this.reserveUniqueSessionBranch(issue, reposNeedingNewBranch)
+				: null;
+
+		const repoPaths: Record<string, string> = {};
+		const resolvedBaseBranches: Record<string, BaseBranchResolution> = {};
+		const readonlyRepos: Record<string, ReadonlyRepoCheckout> = {};
+		const writableRepos: Record<string, WritableRepoCheckout> = {};
+
+		try {
+			if (isMultiRepo) {
+				mkdirSync(sessionRootPath, { recursive: true });
+			}
+
+			for (const {
+				repo,
+				resolution,
+				commit,
+				wtPath,
+				existingTargetBranch,
+			} of prepared) {
+				mkdirSync(dirname(wtPath), { recursive: true });
+
+				if (mode === "readonly") {
+					this.logger.info(
+						`Creating read-only session worktree at ${wtPath} at ${commit}`,
+					);
+					await this.runGit(repo.repositoryPath, [
+						"worktree",
+						"add",
+						"--detach",
+						wtPath,
+						commit,
+					]);
+					createdWorktrees.push({ repoPath: repo.repositoryPath, wtPath });
+					readonlyRepos[repo.id] = {
+						baseBranch: resolution.branch,
+						commit,
+					};
+				} else if (existingTargetBranch) {
+					this.logger.info(
+						`Creating writable session worktree at ${wtPath} on existing branch ${existingTargetBranch} at ${commit}`,
+					);
+					await this.runGit(repo.repositoryPath, [
+						"worktree",
+						"add",
+						"-B",
+						existingTargetBranch,
+						wtPath,
+						commit,
+					]);
+					createdWorktrees.push({ repoPath: repo.repositoryPath, wtPath });
+					writableRepos[repo.id] = {
+						baseBranch: resolution.branch,
+						branch: existingTargetBranch,
+						startCommit: commit,
+					};
+				} else {
+					const branch = reservation!.branch;
+					this.logger.info(
+						`Creating writable session worktree at ${wtPath} on new branch ${branch} from ${commit}`,
+					);
+					await this.runGit(repo.repositoryPath, [
+						"worktree",
+						"add",
+						"-b",
+						branch,
+						wtPath,
+						commit,
+					]);
+					createdWorktrees.push({
+						repoPath: repo.repositoryPath,
+						wtPath,
+						createdBranch: branch,
+					});
+					writableRepos[repo.id] = {
+						baseBranch: resolution.branch,
+						branch,
+						startCommit: commit,
+					};
+				}
+
+				repoPaths[repo.id] = wtPath;
+				resolvedBaseBranches[repo.id] = resolution;
+			}
+		} catch (error) {
+			await rollbackCreatedWorktrees();
+			reservation?.release();
+			throw error;
+		}
+
+		if (mode === "writable") {
+			if (isMultiRepo && globalSetupScript) {
+				await this.runSetupScript(
+					globalSetupScript,
+					"global",
+					sessionRootPath,
+					issue,
+				);
+			}
+			for (const { repo, wtPath } of prepared) {
+				await this.worktreeIncludeService.copyIgnoredFiles(
+					repo.repositoryPath,
+					wtPath,
+				);
+				if (!isMultiRepo && globalSetupScript) {
+					await this.runSetupScript(globalSetupScript, "global", wtPath, issue);
+				}
+				await this.runRepoSetupScript(
+					wtPath,
+					issue,
+					repo.name,
+					onRepoSetupHookEvent,
+				);
+			}
+		}
+
+		const checkout: SessionCheckout =
+			mode === "readonly"
+				? { mode: "readonly", repos: readonlyRepos }
+				: { mode: "writable", repos: writableRepos };
+
+		return {
+			workspace: isMultiRepo
+				? {
+						path: sessionRootPath,
+						isGitWorktree: true,
+						repoPaths,
+						resolvedBaseBranches,
+					}
+				: {
+						path: sessionRootPath,
+						isGitWorktree: true,
+						resolvedBaseBranches,
+					},
+			checkout,
+		};
 	}
 
 	/**
-	 * Fetch label names for an issue
+	 * Remove a session's worktree(s) and directory without deleting any branches.
+	 * Used after a session run finishes; the next follow-up recreates the worktree
+	 * from `SessionCheckout`.
 	 */
-	async fetchIssueLabels(issue: Issue): Promise<string[]> {
+	async removeSessionWorktree(workspacePath: string): Promise<void> {
+		if (!existsSync(workspacePath)) {
+			return;
+		}
+
+		const worktreePaths = this.findWorktreesUnderPath(workspacePath);
+		const parentRepoPaths = new Set<string>();
+
+		for (const wtPath of worktreePaths) {
+			try {
+				const mainRepoPath = this.getMainRepoFromWorktree(wtPath);
+				if (mainRepoPath) {
+					parentRepoPaths.add(mainRepoPath);
+				}
+				const cwd = mainRepoPath ?? wtPath;
+				await this.runGit(
+					cwd,
+					["worktree", "remove", "--force", wtPath],
+					30_000,
+				);
+			} catch (error) {
+				this.logger.warn(
+					`Failed to remove session worktree at ${wtPath}: ${(error as Error).message}`,
+				);
+			}
+		}
+
 		try {
-			const labels = await issue.labels();
-			return labels.nodes.map((label) => label.name);
+			rmSync(workspacePath, { recursive: true, force: true });
 		} catch (error) {
-			this.logger.error(`Failed to fetch labels for issue ${issue.id}:`, error);
-			return [];
+			this.logger.warn(
+				`Failed to remove session workspace directory ${workspacePath}: ${(error as Error).message}`,
+			);
+		}
+
+		for (const repoPath of parentRepoPaths) {
+			try {
+				await this.runGit(repoPath, ["worktree", "prune"], 10_000);
+			} catch {
+				// Best-effort prune
+			}
 		}
 	}
 
@@ -1141,9 +1655,11 @@ export class GitService {
 
 	/**
 	 * Find all git worktree paths that are located under a given directory.
-	 * Checks the directory itself and its immediate subdirectories (for multi-repo layouts).
+	 * Checks the directory itself and recurses into non-worktree subdirectories
+	 * up to depth 2 (handling `<ISSUE-ID>/`, `<ISSUE-ID>/<repo>/`,
+	 * `<ISSUE-ID>/<sessionKey>/`, and `<ISSUE-ID>/<sessionKey>/<repo>/`).
 	 */
-	private findWorktreesUnderPath(dirPath: string): string[] {
+	private findWorktreesUnderPath(dirPath: string, depth = 0): string[] {
 		const worktrees: string[] = [];
 
 		// Check if the directory itself is a git worktree
@@ -1152,15 +1668,16 @@ export class GitService {
 			return worktrees;
 		}
 
-		// Check immediate subdirectories (multi-repo layout: each repo is a subdirectory)
+		if (depth >= 2) {
+			return worktrees;
+		}
+
 		try {
 			const entries = readdirSync(dirPath, { withFileTypes: true });
 			for (const entry of entries) {
 				if (entry.isDirectory()) {
 					const subPath = join(dirPath, entry.name);
-					if (this.isGitWorktree(subPath)) {
-						worktrees.push(subPath);
-					}
+					worktrees.push(...this.findWorktreesUnderPath(subPath, depth + 1));
 				}
 			}
 		} catch {

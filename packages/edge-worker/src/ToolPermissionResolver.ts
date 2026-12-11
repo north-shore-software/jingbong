@@ -11,12 +11,7 @@ import {
 } from "cyrus-core";
 
 /** Prompt type used for label-based tool/prompt selection */
-export type PromptType =
-	| "debugger"
-	| "builder"
-	| "scoper"
-	| "orchestrator"
-	| "graphite-orchestrator";
+export type PromptType = "debugger" | "builder" | "scoper" | "orchestrator";
 
 /**
  * Unified tool permission resolver for issue and webhook-triggered sessions.
@@ -144,13 +139,10 @@ export class ToolPermissionResolver {
 		repository: RepositoryConfig,
 		promptType?: PromptType,
 	): string[] {
-		const effectivePromptType =
-			promptType === "graphite-orchestrator" ? "orchestrator" : promptType;
-
 		// Priority order:
 		// 1. Repository-specific prompt type configuration
-		const promptConfig = effectivePromptType
-			? repository.labelPrompts?.[effectivePromptType]
+		const promptConfig = promptType
+			? repository.labelPrompts?.[promptType]
 			: undefined;
 		const promptAllowedTools =
 			promptConfig && !Array.isArray(promptConfig)
@@ -160,12 +152,9 @@ export class ToolPermissionResolver {
 			return this.resolveToolPreset(promptAllowedTools);
 		}
 		// 2. Global prompt type defaults
-		if (
-			effectivePromptType &&
-			this.config.promptDefaults?.[effectivePromptType]?.allowedTools
-		) {
+		if (promptType && this.config.promptDefaults?.[promptType]?.allowedTools) {
 			return this.resolveToolPreset(
-				this.config.promptDefaults[effectivePromptType].allowedTools,
+				this.config.promptDefaults[promptType].allowedTools,
 			);
 		}
 		// 3. Repository-level allowed tools (verbatim — no platform-default
@@ -236,13 +225,10 @@ export class ToolPermissionResolver {
 		repository: RepositoryConfig,
 		promptType?: PromptType,
 	): string[] {
-		const effectivePromptType =
-			promptType === "graphite-orchestrator" ? "orchestrator" : promptType;
-
 		// Priority order (same as allowedTools):
 		// 1. Repository-specific prompt type configuration
-		const promptConfig = effectivePromptType
-			? repository.labelPrompts?.[effectivePromptType]
+		const promptConfig = promptType
+			? repository.labelPrompts?.[promptType]
 			: undefined;
 		const promptDisallowedTools =
 			promptConfig && !Array.isArray(promptConfig)
@@ -253,10 +239,10 @@ export class ToolPermissionResolver {
 		}
 		// 2. Global prompt type defaults
 		if (
-			effectivePromptType &&
-			this.config.promptDefaults?.[effectivePromptType]?.disallowedTools
+			promptType &&
+			this.config.promptDefaults?.[promptType]?.disallowedTools
 		) {
-			return this.config.promptDefaults[effectivePromptType].disallowedTools;
+			return this.config.promptDefaults[promptType].disallowedTools;
 		}
 		// 3. Repository-level disallowed tools
 		if (repository.disallowedTools) {

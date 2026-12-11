@@ -74,8 +74,11 @@ export type {
 	CyrusAgentSessionEntry,
 	IssueContext,
 	IssueMinimal,
+	ReadonlyRepoCheckout,
 	RepositoryContext,
+	SessionCheckout,
 	Workspace,
+	WritableRepoCheckout,
 } from "./CyrusAgentSession.js";
 // Configuration types
 export type {

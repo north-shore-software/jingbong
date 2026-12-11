@@ -38,10 +38,30 @@ export interface BaseBranchResolution {
 	/** The resolved base branch name */
 	branch: string;
 	/** Why this branch was selected */
-	source: "commit-ish" | "graphite-blocked-by" | "parent-issue" | "default";
-	/** Human-readable detail (e.g., blocking issue identifier) */
+	source: "commit-ish" | "default";
+	/** Human-readable detail (e.g., commit-ish selector) */
 	detail?: string;
 }
+
+export interface ReadonlyRepoCheckout {
+	baseBranch: string;
+	commit: string;
+}
+
+export interface WritableRepoCheckout {
+	baseBranch: string;
+	branch: string;
+	startCommit: string;
+}
+
+/**
+ * Durable checkout state owned by a session.
+ * Recording the exact commit (read-only) or branch (writable) per repository
+ * allows worktrees to be discarded after a run and recreated on follow-up.
+ */
+export type SessionCheckout =
+	| { mode: "readonly"; repos: Record<string, ReadonlyRepoCheckout> }
+	| { mode: "writable"; repos: Record<string, WritableRepoCheckout> };
 
 export interface Workspace {
 	path: string;
@@ -89,6 +109,8 @@ export interface CyrusAgentSession {
 	/** Repository contexts for this session (always array, never undefined) */
 	repositories: RepositoryContext[];
 	workspace: Workspace;
+	/** Durable per-repo checkout state for session-scoped checkouts */
+	checkout?: SessionCheckout;
 	// NOTE: Only one of these will be populated
 	claudeSessionId?: string; // Claude-specific session ID (assigned once it initializes)
 	geminiSessionId?: string; // Gemini-specific session ID (assigned once it initializes)
