@@ -69,6 +69,8 @@ export interface SerializableEdgeWorkerState {
 	issueRepositoryCache?: Record<string, string[]>;
 	// Linear comment thread rootCommentId -> sessionId mapping
 	commentThreadToSession?: Record<string, string>;
+	// GitHub PR "owner/repo#prNumber" (lowercased) -> sessionId mapping
+	prToSession?: Record<string, string>;
 }
 
 /**

@@ -6,8 +6,9 @@ import { fileURLToPath } from "node:url";
  * A skill run by "@handle <name> [args]": `<skills dir>/<name>/SKILL.md`.
  * Frontmatter flags:
  * - `mode: readonly` runs as a read-only session with read-only tools and
- *   issue-thread prompt; `mode: build` implements the issue and opens PRs
- *   (see runBuildSkill); otherwise the skill becomes an ordinary session prompt.
+ *   issue-thread prompt; `mode: build` runs as an isolated writable session
+ *   that commits, pushes and opens PRs as the GitHub App bot on completion;
+ *   otherwise the skill becomes an ordinary session prompt.
  * - `args: required` replies asking for arguments instead of running.
  * - `thread: new` posts the first part as a new top-level comment.
  * - `open-questions: threads` posts each later part as an open-question thread.

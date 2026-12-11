@@ -217,6 +217,34 @@ describe("CommentThreadActivitySink", () => {
 		});
 	});
 
+	it("defers responses/errors while deferResponses is enabled and posts on immediate flush", async () => {
+		const { sink, createComment } = setup({
+			formatHeader: async () => "commit `4444444`",
+		});
+
+		sink.setDeferResponses(true);
+		await sink.postActivity("session-1", {
+			type: AgentActivityContentType.Response,
+			body: '{"summary":"raw json"}',
+		});
+		expect(createComment).not.toHaveBeenCalled();
+		expect(sink.hasPostedActivity()).toBe(false);
+
+		const deferred = sink.consumeDeferredResult();
+		expect(deferred).toEqual({
+			response: '{"summary":"raw json"}',
+			error: undefined,
+		});
+
+		sink.setDeferResponses(false);
+		await sink.postImmediateResponse("session-1", "Formatted build summary");
+		expect(createComment).toHaveBeenCalledWith("issue-1", {
+			body: "commit `4444444`\n\nFormatted build summary",
+			parentId: "root-1",
+		});
+		expect(sink.hasPostedActivity()).toBe(true);
+	});
+
 	it("rejects createAgentSession", async () => {
 		const { sink } = setup();
 		await expect(sink.createAgentSession("issue-1")).rejects.toThrow(

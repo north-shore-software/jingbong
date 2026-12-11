@@ -42,6 +42,7 @@ import type {
 	IssueMinimal,
 	IssueStateChangeMessage,
 	IssueUpdateWebhook,
+	OpenedPullRequest,
 	RepositoryConfig,
 	RunnerType,
 	SerializableEdgeWorkerState,
@@ -164,6 +165,16 @@ import {
 } from "./ToolPermissionResolver.js";
 import type { EdgeWorkerEvents } from "./types.js";
 import { UserAccessControl } from "./UserAccessControl.js";
+import {
+	buildGitHubAppEnv,
+	buildHiddenEnv,
+	formatBuildReply,
+	formatWritableFollowUpReply,
+	normalizePrKey,
+	parseBuildReport,
+	publishWritableSessionChanges,
+	WritablePublishError,
+} from "./writableSession.js";
 
 export declare interface EdgeWorker {
 	on<K extends keyof EdgeWorkerEvents>(
@@ -220,6 +231,8 @@ export class EdgeWorker extends EventEmitter {
 	private commentMode: CommentModeHandler;
 	/** Persisted mapping from Linear comment thread rootCommentId -> sessionId */
 	private commentThreadToSession = new Map<string, string>();
+	/** Persisted mapping from GitHub PR "owner/repo#prNumber" (lowercased) -> sessionId */
+	private prToSession = new Map<string, string>();
 	/** User access control for whitelisting/blacklisting Linear users */
 	private userAccessControl: UserAccessControl;
 	private logger: ILogger;
@@ -2956,6 +2969,27 @@ ${taskSection}`;
 		return workspaceConfig.linearToken;
 	}
 
+	/** Look up the session that owns a GitHub pull request (`owner/repo#prNumber`). */
+	public getSessionForPr(slug: string, prNumber: number): string | undefined {
+		return this.prToSession.get(normalizePrKey(slug, prNumber));
+	}
+
+	/** Record opened/tracked PRs on the session and persist `owner/repo#prNumber -> sessionId`. */
+	private recordOpenedPrs(
+		session: CyrusAgentSession,
+		openedPrs: Record<string, OpenedPullRequest>,
+	): void {
+		const entries = Object.entries(openedPrs);
+		if (entries.length === 0) return;
+		session.openedPrs = {
+			...session.openedPrs,
+			...openedPrs,
+		};
+		for (const [, pr] of entries) {
+			this.prToSession.set(normalizePrKey(pr.slug, pr.prNumber), session.id);
+		}
+	}
+
 	/**
 	 * Build a CommentThreadActivitySink for a Linear comment thread session.
 	 */
@@ -3029,9 +3063,12 @@ ${taskSection}`;
 			baseBranchOverrides,
 			creator,
 			buildInitialPrompt,
+			onCheckoutReady,
 			outputShaping,
 			bindThread = true,
 			nudgeOnEmptyResponse = false,
+			writableProfile,
+			writableRepoMetadata,
 		} = request;
 
 		if (repositories.length === 0) {
@@ -3099,6 +3136,17 @@ ${taskSection}`;
 			(await this.fetchFullIssueDetails(issue.id, workspaceId)) ?? issue;
 
 		// Create isolated session checkout — fails hard without empty-dir fallback
+		const slugByRepoId = new Map(
+			(writableRepoMetadata ?? []).map((m) => [m.repo.id, m.slug]),
+		);
+		const getGitEnv =
+			mode === "writable" && this.gitHubAppTokenProvider
+				? (repo: RepositoryConfig) =>
+						buildGitHubAppEnv(
+							this.gitHubAppTokenProvider!,
+							slugByRepoId.get(repo.id),
+						)
+				: undefined;
 		let workspace: import("cyrus-core").Workspace;
 		let checkout: import("cyrus-core").SessionCheckout;
 		try {
@@ -3109,6 +3157,7 @@ ${taskSection}`;
 				mode,
 				baseBranchOverrides,
 				globalSetupScript: this.config.global_setup_script,
+				getGitEnv,
 			});
 			workspace = created.workspace;
 			checkout = created.checkout;
@@ -3178,16 +3227,6 @@ ${taskSection}`;
 					`${fullIssue.identifier}-${sessionKey}`,
 				);
 
-		// Only writable sessions write Claude local settings into the worktree
-		if (mode === "writable") {
-			const claudeSettingsDir = join(workspace.path, ".claude");
-			await mkdir(claudeSettingsDir, { recursive: true });
-			await writeFile(
-				join(claudeSettingsDir, "settings.local.json"),
-				JSON.stringify({ includeCoAuthoredBy: false }, null, "\t"),
-			);
-		}
-
 		const allRepoPaths = repositories.map((repo) => repo.repositoryPath);
 		const allowedDirectories: string[] = [
 			...new Set([
@@ -3222,6 +3261,10 @@ ${taskSection}`;
 		} as unknown as WebhookAgentSession;
 
 		try {
+			if (onCheckoutReady) {
+				await onCheckoutReady(checkout, workspace);
+			}
+
 			const assembly = buildInitialPrompt
 				? await buildInitialPrompt(checkout, workspace)
 				: await this.assemblePrompt({
@@ -3307,13 +3350,118 @@ ${taskSection}`;
 				runner.updatePromptVersions({ systemPromptVersion });
 			}
 
+			const isBuildPublish =
+				writableProfile === "build" && checkout.mode === "writable";
+			if (isBuildPublish && checkout.mode === "writable" && commentSink) {
+				commentSink.setDeferResponses(true);
+			}
+
 			if (runner.supportsStreamingInput && runner.startStreaming) {
 				await runner.startStreaming(assembly.userPrompt);
 			} else {
 				await runner.start(assembly.userPrompt);
 			}
 
-			if (nudgeOnEmptyResponse && commentSink) {
+			if (isBuildPublish && checkout.mode === "writable" && commentSink) {
+				await this.agentSessionManager.waitForPendingMessages(sessionId);
+				let deferred = commentSink.consumeDeferredResult();
+				if (deferred.error) {
+					throw new Error(deferred.error);
+				}
+
+				let report = parseBuildReport(deferred.response ?? null);
+				for (let nudge = 1; !report && nudge <= 2; nudge++) {
+					const runnerSessionId =
+						session.opencodeSessionId ||
+						session.claudeSessionId ||
+						session.geminiSessionId ||
+						session.codexSessionId ||
+						session.cursorSessionId;
+					if (!runnerSessionId) {
+						break;
+					}
+					log.warn(
+						`Build on ${fullIssue.identifier}: no JSON report in final message, nudging (${nudge}/2)`,
+					);
+					commentSink.setDeferResponses(true);
+					const { config: nudgeConfig, runnerType: nudgeRunnerType } =
+						await this.buildAgentRunnerConfig(
+							session,
+							primaryRepo,
+							sessionId,
+							assembly.systemPrompt,
+							allowedTools,
+							allowedDirectories,
+							disallowedTools,
+							runnerSessionId,
+							labels,
+							fullIssue.description || undefined,
+							undefined,
+							workspaceId,
+							this.buildSkillSessionContext(primaryRepo, fullIssue, session),
+							"linear",
+							mode,
+						);
+					const nudgeRunner = this.createRunnerForType(
+						nudgeRunnerType,
+						nudgeConfig,
+					);
+					this.agentSessionManager.addAgentRunner(sessionId, nudgeRunner);
+					const nudgePrompt =
+						"Your final message was not the required JSON object. Reply now with only that JSON object, exactly as <final_message> specifies, and nothing else.";
+					if (
+						nudgeRunner.supportsStreamingInput &&
+						nudgeRunner.startStreaming
+					) {
+						await nudgeRunner.startStreaming(nudgePrompt);
+					} else {
+						await nudgeRunner.start(nudgePrompt);
+					}
+					await this.agentSessionManager.waitForPendingMessages(sessionId);
+					deferred = commentSink.consumeDeferredResult();
+					if (deferred.error) {
+						throw new Error(deferred.error);
+					}
+					report = parseBuildReport(deferred.response ?? null);
+				}
+
+				commentSink.setDeferResponses(false);
+				const resolvedReport = report ?? {
+					summary: "(the agent's final report could not be read)",
+					assumptions: [],
+					repos: {},
+				};
+
+				const tokenProvider = this.gitHubAppTokenProvider;
+				if (!tokenProvider) {
+					throw new Error(
+						"couldn't get a GitHub App token: GITHUB_APP_ID / GITHUB_APP_INSTALLATION_ID are not set",
+					);
+				}
+				const published = await publishWritableSessionChanges({
+					issue: {
+						identifier: fullIssue.identifier,
+						title: fullIssue.title,
+						url: fullIssue.url,
+					},
+					repositories,
+					workspace: session.workspace,
+					checkout,
+					tokenProvider,
+					existingPrs: session.openedPrs,
+					report: resolvedReport,
+					metadata: writableRepoMetadata,
+					logger: log,
+				});
+				this.recordOpenedPrs(session, published.openedPrs);
+				await commentSink.postImmediateResponse(
+					sessionId,
+					formatBuildReply(resolvedReport, published),
+				);
+				log.info(
+					`Build on ${fullIssue.identifier} done: ${published.prs.map((p) => p.url).join(", ") || "no changes"}`,
+				);
+			} else if (nudgeOnEmptyResponse && commentSink) {
 				await this.agentSessionManager.waitForPendingMessages(sessionId);
 				for (let nudge = 1; nudge <= 2; nudge++) {
 					if (commentSink.hasPostedActivity()) {
@@ -3376,13 +3524,17 @@ ${taskSection}`;
 			}
 		} catch (error) {
 			log.error(`Error running ${mode} comment session:`, error);
+			commentSink?.setDeferResponses(false);
 			if (commentSink && !commentSink.hasPostedActivity()) {
-				const message = error instanceof Error ? error.message : String(error);
+				let message = error instanceof Error ? error.message : String(error);
+				if (
+					error instanceof WritablePublishError &&
+					error.unpushedRepos.length > 0
+				) {
+					message = `${message}\n\nThe unpushed commit is kept on the local branch \`${error.branch}\` in ${error.unpushedRepos.join(", ")}.`;
+				}
 				await commentSink
-					.postActivity(sessionId, {
-						type: AgentActivityContentType.Error,
-						body: message,
-					})
+					.postImmediateError(sessionId, message)
 					.catch(() => {});
 			}
 			throw error;
@@ -3497,15 +3649,6 @@ ${taskSection}`;
 				});
 				session.workspace = workspace;
 				session.sessionKey = sessionKey;
-
-				if (session.checkout.mode === "writable") {
-					const claudeSettingsDir = join(workspace.path, ".claude");
-					await mkdir(claudeSettingsDir, { recursive: true });
-					await writeFile(
-						join(claudeSettingsDir, "settings.local.json"),
-						JSON.stringify({ includeCoAuthoredBy: false }, null, "\t"),
-					);
-				}
 			} catch (error) {
 				const message = error instanceof Error ? error.message : String(error);
 				this.logger.error(
@@ -4656,6 +4799,27 @@ ${input.userComment}
 				resolvedSkillContext,
 			);
 
+		const effectiveSessionMode = sessionMode ?? session.checkout?.mode;
+		const hiddenEnv =
+			effectiveSessionMode === "writable"
+				? await buildHiddenEnv(this.cyrusHome)
+				: undefined;
+		const gitMetadataDirectories =
+			effectiveSessionMode === "writable"
+				? [
+						...new Set([
+							...this.gitService.getGitMetadataDirectoriesForWorkspace(
+								session.workspace,
+							),
+							...(session.repositories ?? [])
+								.map((ctx) => this.repositories.get(ctx.repositoryId))
+								.filter((r): r is RepositoryConfig => Boolean(r))
+								.map((r) => join(r.repositoryPath, ".git")),
+							join(repository.repositoryPath, ".git"),
+						]),
+					]
+				: undefined;
+
 		const result = this.runnerConfigBuilder.buildIssueConfig({
 			session,
 			repository,
@@ -4690,7 +4854,9 @@ ${input.userComment}
 			githubToken: repository.githubUrl
 				? this.githubTokenStore.getTokenForRepoUrl(repository.githubUrl)
 				: undefined,
-			sessionMode: sessionMode ?? session.checkout?.mode,
+			sessionMode: effectiveSessionMode,
+			hiddenEnv,
+			gitMetadataDirectories,
 			logger: log,
 			plugins,
 			opencodeGlobalConfig: this.config.opencode?.config,
@@ -5065,6 +5231,7 @@ ${input.userComment}
 		const commentThreadToSession = Object.fromEntries(
 			this.commentThreadToSession.entries(),
 		);
+		const prToSession = Object.fromEntries(this.prToSession.entries());
 
 		return {
 			agentSessions: serializedState.sessions,
@@ -5072,6 +5239,7 @@ ${input.userComment}
 			childToParentAgentSession,
 			issueRepositoryCache,
 			commentThreadToSession,
+			prToSession,
 		};
 	}
 
@@ -5084,6 +5252,11 @@ ${input.userComment}
 				state.commentThreadToSession,
 			)) {
 				this.commentThreadToSession.set(rootCommentId, sessionId);
+			}
+		}
+		if (state.prToSession) {
+			for (const [prKey, sessionId] of Object.entries(state.prToSession)) {
+				this.prToSession.set(prKey.toLowerCase(), sessionId);
 			}
 		}
 
@@ -5103,6 +5276,15 @@ ${input.userComment}
 					(issueId ? state.issueRepositoryCache?.[issueId]?.[0] : undefined);
 				if (repoId) {
 					this.sessionRepositories.set(sessionId, repoId);
+				}
+
+				if (session.openedPrs) {
+					for (const pr of Object.values(session.openedPrs)) {
+						const key = normalizePrKey(pr.slug, pr.prNumber);
+						if (!this.prToSession.has(key)) {
+							this.prToSession.set(key, sessionId);
+						}
+					}
 				}
 
 				if (session.commentThread?.rootCommentId) {
@@ -5477,15 +5659,75 @@ ${input.userComment}
 			commentTimestamp,
 		);
 
+		const sink = agentSessionManager.getActivitySink(sessionId);
+		const commentSink =
+			sink instanceof CommentThreadActivitySink ? sink : undefined;
+		const shouldPublishWritable = Boolean(
+			session.checkout?.mode === "writable" &&
+				this.gitHubAppTokenProvider &&
+				commentSink,
+		);
+
 		// Start session - use streaming mode if supported for ability to add messages later
 		try {
+			if (shouldPublishWritable && commentSink) {
+				commentSink.setDeferResponses(true);
+			}
 			if (runner.supportsStreamingInput && runner.startStreaming) {
 				await runner.startStreaming(fullPrompt);
 			} else {
 				await runner.start(fullPrompt);
 			}
+			if (
+				shouldPublishWritable &&
+				commentSink &&
+				session.checkout?.mode === "writable" &&
+				this.gitHubAppTokenProvider
+			) {
+				await agentSessionManager.waitForPendingMessages(sessionId);
+				const deferred = commentSink.consumeDeferredResult();
+				commentSink.setDeferResponses(false);
+				if (deferred.error) {
+					throw new Error(deferred.error);
+				}
+				const published = await publishWritableSessionChanges({
+					issue: {
+						identifier: fullIssue.identifier,
+						title: fullIssue.title,
+						url: fullIssue.url,
+					},
+					repositories: reposForTools,
+					workspace: session.workspace,
+					checkout: session.checkout,
+					tokenProvider: this.gitHubAppTokenProvider,
+					existingPrs: session.openedPrs,
+					defaultCommitSubject: `Update ${fullIssue.identifier}: ${fullIssue.title}`,
+					logger: log,
+				});
+				this.recordOpenedPrs(session, published.openedPrs);
+				const replyBody = formatWritableFollowUpReply(
+					deferred.response,
+					published,
+				);
+				if (replyBody) {
+					await commentSink.postImmediateResponse(sessionId, replyBody);
+				}
+			}
 		} catch (error) {
 			log.error(`Failed to start streaming session for ${sessionId}:`, error);
+			if (shouldPublishWritable && commentSink) {
+				commentSink.setDeferResponses(false);
+				let message = error instanceof Error ? error.message : String(error);
+				if (
+					error instanceof WritablePublishError &&
+					error.unpushedRepos.length > 0
+				) {
+					message = `${message}\n\nThe unpushed commit is kept on the local branch \`${error.branch}\` in ${error.unpushedRepos.join(", ")}.`;
+				}
+				await commentSink
+					.postImmediateError(sessionId, message)
+					.catch(() => {});
+			}
 			throw error;
 		} finally {
 			await this.finishSessionRun(sessionId);

@@ -18,6 +18,7 @@ import type {
 	RepositoryConfig,
 	RunnerType,
 } from "cyrus-core";
+import { buildOpenCodeStateRoot } from "cyrus-opencode-runner";
 import { buildIntentToAddHook } from "./hooks/IntentToAddHook.js";
 import { buildPrMarkerHook } from "./hooks/PrMarkerHook.js";
 import { appendBrowserUseAddendum } from "./prompts/browserUsePromptAddendum.js";
@@ -127,6 +128,16 @@ export interface IssueRunnerConfigInput {
 	 */
 	sessionMode?: "readonly" | "writable";
 	/**
+	 * Environment overrides that blank out secrets (from `.env` and secret
+	 * process.env keys) for isolated writable sessions.
+	 */
+	hiddenEnv?: Record<string, string>;
+	/**
+	 * Git metadata directories (e.g. `<repo>/.git` and linked worktree admin
+	 * dirs) that must remain writable inside OpenCode's bubblewrap sandbox.
+	 */
+	gitMetadataDirectories?: string[];
+	/**
 	 * GitHub App installation token matched to the session repository's org
 	 * (from the cyrus-hosted-pushed token store). When set, it's exposed to
 	 * the session ONLY as `CYRUS_GH_TOKEN` — the droplet's gh wrapper maps
@@ -191,15 +202,18 @@ export class RunnerConfigBuilder {
 		runnerType: RunnerType;
 	} {
 		const log = input.logger;
-		const isReadOnly =
-			(input.sessionMode ?? input.session.checkout?.mode) === "readonly";
+		const effectiveMode = input.sessionMode ?? input.session.checkout?.mode;
+		const isReadOnly = effectiveMode === "readonly";
+		const isWritableIsolated = effectiveMode === "writable";
+		const isIsolated = isReadOnly || isWritableIsolated;
 
 		// Configure hooks: PostToolUse for screenshot tools + PR-marker enforcement,
 		// plus the Stop hook that blocks the session when work is unshipped.
-		// Read-only sessions omit write/git/PR hooks so they never get nudged to
-		// commit, push, or open a PR.
+		// Read-only and isolated writable sessions omit write/git/PR hooks so the
+		// agent never gets nudged to commit, push, or open a PR (Jingbong handles
+		// commit/push/PR as the GitHub App bot for writable sessions).
 		const screenshotHooks = this.buildScreenshotHooks(log);
-		const hooks: Partial<Record<HookEvent, HookCallbackMatcher[]>> = isReadOnly
+		const hooks: Partial<Record<HookEvent, HookCallbackMatcher[]>> = isIsolated
 			? {
 					PostToolUse: [...(screenshotHooks.PostToolUse ?? [])],
 				}
@@ -263,7 +277,7 @@ export class RunnerConfigBuilder {
 		const resolvedWorkspaceId =
 			input.linearWorkspaceId ??
 			input.requireLinearWorkspaceId(input.repository);
-		const mcpConfig = isReadOnly
+		const mcpConfig = isIsolated
 			? undefined
 			: this.mcpConfigProvider.buildMcpConfig(
 					input.repository.id,
@@ -280,7 +294,7 @@ export class RunnerConfigBuilder {
 		//     (`linearMcpConfigs` / `githubMcpConfigs`).
 		// This guarantees the agent's permission rules and the loaded MCP
 		// server set always come from the same scope.
-		const mcpConfigPath = isReadOnly
+		const mcpConfigPath = isIsolated
 			? undefined
 			: resolveIssueMcpConfigPath(
 					input.repository,
@@ -345,20 +359,67 @@ export class RunnerConfigBuilder {
 						resolvedWorkspaceId,
 					),
 				}),
-			...(runnerType === "opencode" && {
-				opencodeGlobalConfig: input.opencodeGlobalConfig,
-				opencodeRepositoryConfig: input.repository.opencode?.config,
-				opencodeStateScope:
-					input.repository.opencode?.stateScope ??
-					input.opencodeGlobalStateScope,
-				opencodeStateKey: input.repository.id,
-				// OpenCode's background service ignores per-run permission rules;
-				// standalone mode ensures read-only permissions actually apply.
-				...(isReadOnly && { standalone: true }),
-			}),
+			...(runnerType === "opencode" &&
+				(() => {
+					const opencodeStateScope =
+						input.repository.opencode?.stateScope ??
+						input.opencodeGlobalStateScope;
+					const opencodeStateKey = input.repository.id;
+					const openCodeExtra: Record<string, unknown> = {
+						opencodeGlobalConfig: input.opencodeGlobalConfig,
+						opencodeRepositoryConfig: input.repository.opencode?.config,
+						opencodeStateScope,
+						opencodeStateKey,
+						// OpenCode's background service ignores per-run permission rules;
+						// standalone mode ensures read-only and writable deny rules apply.
+						...(isIsolated && { standalone: true }),
+					};
+					if (isWritableIsolated) {
+						openCodeExtra.inactivityTimeoutMs = 20 * 60 * 1000;
+						if (input.hiddenEnv) {
+							openCodeExtra.env = input.hiddenEnv;
+						}
+						if (process.platform === "linux") {
+							const stateRoot =
+								opencodeStateScope && opencodeStateScope !== "inherit"
+									? buildOpenCodeStateRoot({
+											cyrusHome: input.cyrusHome,
+											workingDirectory: cwd,
+											workspaceName:
+												input.session.issue?.identifier ||
+												input.session.issueId,
+											opencodeStateScope,
+											opencodeStateKey,
+										})
+									: undefined;
+							openCodeExtra.sandbox = {
+								readWritePaths: [
+									...new Set(
+										[
+											cwd,
+											...(stateRoot ? [stateRoot] : []),
+											...(input.gitMetadataDirectories ?? []),
+											...(input.sandboxWritablePaths ?? []),
+										].filter(Boolean),
+									),
+								],
+							};
+						}
+					}
+					return openCodeExtra;
+				})()),
 			onMessage: input.onMessage,
 			onError: input.onError,
 		};
+
+		// Strip secret env vars for non-OpenCode isolated writable runners while
+		// preserving any egress CA cert env vars set by buildSandboxConfig.
+		if (isWritableIsolated && runnerType !== "opencode" && input.hiddenEnv) {
+			config.additionalEnv = {
+				...input.hiddenEnv,
+				...config.additionalEnv,
+			};
+		}
 
 		// Expose the org-matched GitHub App installation token to the session
 		// env. Merged on top of any sandbox additionalEnv (CA cert vars) so
@@ -367,7 +428,7 @@ export class RunnerConfigBuilder {
 		// only — never GH_TOKEN, which customers set themselves (e.g. private
 		// npm registries on GitHub Packages); the droplet's gh wrapper maps
 		// CYRUS_GH_TOKEN to GH_TOKEN inside the gh process.
-		if (input.githubToken && !isReadOnly) {
+		if (input.githubToken && !isIsolated) {
 			config.additionalEnv = {
 				...config.additionalEnv,
 				CYRUS_GH_TOKEN: input.githubToken,

@@ -75,6 +75,9 @@ export class CommentThreadActivitySink implements IActivitySink {
 	private readonly formatHeader?: (sessionId: string) => Promise<string>;
 	private readonly shaping?: CommentThreadOutputShaping;
 	private postedActivities = 0;
+	private deferResponses = false;
+	private deferredResponse?: string;
+	private deferredError?: string;
 
 	constructor(options: CommentThreadActivitySinkOptions) {
 		this.id = options.workspaceId;
@@ -83,6 +86,48 @@ export class CommentThreadActivitySink implements IActivitySink {
 		this.rootCommentId = options.rootCommentId;
 		this.formatHeader = options.formatHeader;
 		this.shaping = options.shaping ? { ...options.shaping } : undefined;
+	}
+
+	/**
+	 * Enable or disable response/error deferral. Used during writable session
+	 * turns so Jingbong can commit, push, and open/update PRs before posting the
+	 * final formatted reply.
+	 */
+	setDeferResponses(defer: boolean): void {
+		this.deferResponses = defer;
+		if (defer) {
+			this.deferredResponse = undefined;
+			this.deferredError = undefined;
+		}
+	}
+
+	/** Consume and clear any response/error captured while `deferResponses` was active. */
+	consumeDeferredResult(): { response?: string; error?: string } {
+		const result = {
+			response: this.deferredResponse,
+			error: this.deferredError,
+		};
+		this.deferredResponse = undefined;
+		this.deferredError = undefined;
+		return result;
+	}
+
+	/** Post a final response immediately, bypassing `deferResponses`. */
+	async postImmediateResponse(
+		sessionId: string,
+		body: string,
+	): Promise<ActivityPostResult> {
+		if (!body.trim()) return {};
+		return this.postResponse(sessionId, body);
+	}
+
+	/** Post a final error immediately, bypassing `deferResponses`. */
+	async postImmediateError(
+		sessionId: string,
+		body: string,
+	): Promise<ActivityPostResult> {
+		if (!body.trim()) return {};
+		return this.postErrorOrElicitation(sessionId, "error", body);
 	}
 
 	/** Whether this sink has posted at least one comment (response/error/elicitation). */
@@ -108,14 +153,37 @@ export class CommentThreadActivitySink implements IActivitySink {
 			return {};
 		}
 
+		if (this.deferResponses) {
+			if (content.type === "response") {
+				this.deferredResponse = content.body;
+				return {};
+			}
+			if (content.type === "error") {
+				this.deferredError = content.body;
+				return {};
+			}
+		}
+
 		if (content.type === "response") {
 			return this.postResponse(sessionId, content.body);
 		}
 
+		return this.postErrorOrElicitation(
+			sessionId,
+			content.type as "error" | "elicitation",
+			content.body,
+		);
+	}
+
+	private async postErrorOrElicitation(
+		sessionId: string,
+		type: "error" | "elicitation",
+		rawBody: string,
+	): Promise<ActivityPostResult> {
 		const parentId = this.rootCommentId ?? this.shaping?.errorParentId;
-		let body = content.body;
+		let body = rawBody;
 		if (
-			content.type === "error" &&
+			type === "error" &&
 			this.shaping?.errorPrefix &&
 			!body.trimStart().startsWith("⚠️")
 		) {

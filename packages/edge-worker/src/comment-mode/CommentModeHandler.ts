@@ -11,7 +11,10 @@ import type {
 } from "cyrus-core";
 import { LinearIssueTrackerService } from "cyrus-linear-event-transport";
 import type { CommentThreadOutputShaping } from "../sinks/CommentThreadActivitySink.js";
-import { runBuildSkill } from "./buildSkill.js";
+import {
+	buildBuildSkillPrompt,
+	inspectReposGitHubMetadata,
+} from "../writableSession.js";
 import { applyCheckpoint, postOpenQuestions } from "./checkpoint.js";
 import {
 	formatDiscussion,
@@ -36,7 +39,6 @@ import {
 	type PromptCommentSessionRequest,
 	type RoutedRepositories,
 	type SkillRequest,
-	type SkillRunContext,
 	type StartCommentSessionRequest,
 	workspaceRepos,
 } from "./types.js";
@@ -453,21 +455,17 @@ export class CommentModeHandler {
 		}
 
 		if (skill?.build) {
-			const ctx: SkillRunContext = {
-				host: this.host,
+			await this.startBuildSkillSession({
 				tracker,
 				workspaceId,
 				issue,
 				commentId: data.id,
 				rootId,
 				skill,
-				repos: routed.repositories,
-				botId,
-			};
-			runBuildSkill(ctx).catch((error) => {
-				this.logger.error(
-					`Skill "${skill.name}" crashed: ${error instanceof Error ? error.stack : String(error)}`,
-				);
+				routed,
+				creator,
+				createdAt: data.createdAt,
+				existingThreadSessionId,
 			});
 			return;
 		}
@@ -637,6 +635,125 @@ export class CommentModeHandler {
 		} catch (error) {
 			this.logger.error(
 				`Readonly skill "${skill.name}" failed on ${issue.identifier}: ${errorMessage(error)}`,
+			);
+		}
+	}
+
+	/**
+	 * Start an isolated writable session for a `mode: build` skill.
+	 * The agent edits and tests inside the writable isolation boundary (bubblewrap,
+	 * secrets stripped, no `git push` or `gh`), and Jingbong commits, pushes, and
+	 * opens PRs as the GitHub App bot on completion.
+	 */
+	private async startBuildSkillSession({
+		tracker,
+		workspaceId,
+		issue,
+		commentId,
+		rootId,
+		skill,
+		routed,
+		creator,
+		createdAt,
+		existingThreadSessionId,
+	}: {
+		tracker: LinearIssueTrackerService;
+		workspaceId: string;
+		issue: Issue;
+		commentId: string;
+		rootId: string;
+		skill: SkillRequest;
+		routed: RoutedRepositories;
+		creator?: CommentSessionCreator;
+		createdAt?: string;
+		existingThreadSessionId?: string;
+	}): Promise<void> {
+		let metadata: Awaited<ReturnType<typeof inspectReposGitHubMetadata>>;
+		try {
+			const tokenProvider = this.host.gitHubAppTokenProvider();
+			if (!tokenProvider) {
+				throw new Error(
+					"couldn't get a GitHub App token: GITHUB_APP_ID / GITHUB_APP_INSTALLATION_ID are not set",
+				);
+			}
+			if (!process.env.GITHUB_BOT_USERNAME) {
+				throw new Error("GITHUB_BOT_USERNAME is not set");
+			}
+
+			metadata = await inspectReposGitHubMetadata(
+				routed.repositories,
+				tokenProvider,
+			);
+		} catch (error) {
+			const message = errorMessage(error);
+			this.logger.error(`Build on ${issue.identifier} failed: ${message}`);
+			await tracker
+				.createComment(issue.id, {
+					parentId: rootId,
+					body: `⚠️ \`${skill.name}\` failed: ${message.slice(0, 1000)}`,
+				})
+				.catch(() => {});
+			return;
+		}
+
+		const safeCommentId =
+			commentId.replace(/[^A-Za-z0-9._-]+/g, "").slice(0, 8) || "build";
+		const sessionId = `skill-${skill.name}-${issue.id}-${commentId}`;
+		const sessionKey = `${skill.name}-${safeCommentId}`;
+
+		try {
+			await this.sessions.startSession({
+				sessionId,
+				sessionKey,
+				mode: "writable",
+				workspaceId,
+				issue,
+				rootCommentId: rootId,
+				commentId,
+				prompt: skill.args,
+				repositories: routed.repositories,
+				baseBranchOverrides: routed.baseBranchOverrides,
+				routingMethod: routed.routingMethod,
+				creator,
+				createdAt,
+				bindThread: !existingThreadSessionId,
+				writableProfile: "build",
+				writableRepoMetadata: metadata,
+				outputShaping: {
+					errorPrefix: `\`${skill.name}\` failed: `,
+					errorParentId: rootId,
+				},
+				onCheckoutReady: async (checkout) => {
+					if (checkout.mode !== "writable") return;
+					const firstRec = checkout.repos[routed.repositories[0]!.id];
+					const branch = firstRec?.branch ?? "unknown";
+					const commits = routed.repositories
+						.map((repo) => {
+							const rec = checkout.repos[repo.id];
+							return `${repo.name} \`${(rec?.startCommit ?? "unknown").slice(0, 7)}\` (${rec?.baseBranch ?? repo.baseBranch ?? "main"})`;
+						})
+						.join(", ");
+					this.logger.info(
+						`Build on ${issue.identifier}: branch ${branch} at ${commits.replaceAll("`", "")}`,
+					);
+					await tracker.createComment(issue.id, {
+						parentId: rootId,
+						body: `🔨 Building on \`${branch}\` from ${commits}.`,
+					});
+				},
+				buildInitialPrompt: async (checkout) => ({
+					userPrompt: buildBuildSkillPrompt({
+						issue,
+						skill,
+						repos: routed.repositories,
+						checkout,
+						metadata,
+					}),
+				}),
+			});
+		} catch (error) {
+			this.logger.error(
+				`Build on ${issue.identifier} failed: ${errorMessage(error)}`,
 			);
 		}
 	}

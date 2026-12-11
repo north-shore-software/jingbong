@@ -69,6 +69,7 @@ export type {
 	CyrusAgentSessionEntry,
 	IssueContext,
 	IssueMinimal,
+	OpenedPullRequest,
 	ReadonlyRepoCheckout,
 	RepositoryContext,
 	SessionCheckout,

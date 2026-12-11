@@ -25,6 +25,25 @@ export const READ_ONLY_DISALLOWED_TOOLS = [
 	"Bash",
 ] as const;
 
+/** Tools always disallowed in isolated writable sessions (Jingbong pushes/opens PRs itself) */
+export const WRITABLE_DISALLOWED_TOOLS = [
+	"Bash(git push:*)",
+	"Bash(gh:*)",
+] as const;
+
+/** Default allowed toolset for isolated writable sessions (no MCP tools) */
+export const WRITABLE_DEFAULT_ALLOWED_TOOLS = [
+	"Read",
+	"Glob",
+	"Grep",
+	"Edit",
+	"Write",
+	"Bash",
+	"TodoWrite",
+	"WebFetch",
+	"WebSearch",
+] as const;
+
 const FALLBACK_READ_ONLY_TOOLS = [
 	"Read(**)",
 	"WebFetch",
@@ -116,6 +135,21 @@ export class ToolPermissionResolver {
 		const repoArray = Array.isArray(repositories)
 			? repositories
 			: [repositories];
+
+		if (sessionMode === "writable") {
+			const hasExplicitRepoTools = repoArray.some(
+				(r) => Array.isArray(r.allowedTools) && r.allowedTools.length > 0,
+			);
+			if (!hasExplicitRepoTools) {
+				return [...WRITABLE_DEFAULT_ALLOWED_TOOLS];
+			}
+			const perRepoTools = repoArray.map((repo) =>
+				this.buildAllowedToolsForRepo(repo, promptType).filter(
+					(t) => !t.startsWith("mcp__"),
+				),
+			);
+			return [...new Set(perRepoTools.flat())];
+		}
 
 		if (repoArray.length === 0) {
 			const baseTools =
@@ -228,13 +262,18 @@ export class ToolPermissionResolver {
 			? repositories
 			: [repositories];
 
-		const withReadOnlyDenies = (tools: string[]): string[] =>
-			sessionMode === "readonly"
-				? [...new Set([...tools, ...READ_ONLY_DISALLOWED_TOOLS])]
-				: tools;
+		const withModeDenies = (tools: string[]): string[] => {
+			if (sessionMode === "readonly") {
+				return [...new Set([...tools, ...READ_ONLY_DISALLOWED_TOOLS])];
+			}
+			if (sessionMode === "writable") {
+				return [...new Set([...tools, ...WRITABLE_DISALLOWED_TOOLS])];
+			}
+			return tools;
+		};
 
 		if (repoArray.length === 0) {
-			return withReadOnlyDenies(this.config.defaultDisallowedTools || []);
+			return withModeDenies(this.config.defaultDisallowedTools || []);
 		}
 
 		const perRepoTools = repoArray.map((repo) =>
@@ -251,7 +290,7 @@ export class ToolPermissionResolver {
 			);
 		}
 
-		const result = withReadOnlyDenies(intersection);
+		const result = withModeDenies(intersection);
 		if (result.length > 0) {
 			const repoNames = repoArray.map((r) => r.name).join(", ");
 			this.logger.debug(

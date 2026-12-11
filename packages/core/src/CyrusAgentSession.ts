@@ -75,6 +75,14 @@ export interface CommentThreadContext {
 	rootCommentId?: string;
 }
 
+/** Pull request opened or tracked by a writable session for a repository. */
+export interface OpenedPullRequest {
+	/** GitHub `owner/repo` slug */
+	slug: string;
+	prNumber: number;
+	url: string;
+}
+
 export interface Workspace {
 	path: string;
 	isGitWorktree: boolean;
@@ -127,6 +135,8 @@ export interface CyrusAgentSession {
 	sessionKey?: string;
 	/** Linear comment thread target for comment-mode sessions */
 	commentThread?: CommentThreadContext;
+	/** Pull requests opened or tracked by this writable session, keyed by repositoryId */
+	openedPrs?: Record<string, OpenedPullRequest>;
 	// NOTE: Only one of these will be populated
 	claudeSessionId?: string; // Claude-specific session ID (assigned once it initializes)
 	geminiSessionId?: string; // Gemini-specific session ID (assigned once it initializes)

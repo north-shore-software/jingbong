@@ -286,6 +286,21 @@ describe("CommentModeHandler", () => {
 		);
 	});
 
+	it("fails build cleanly when GitHub App credentials are missing", async () => {
+		const { handler, sessions, createComment } = setup();
+
+		await handler.handleWebhook(
+			commentWebhook("@jingbong build", { id: "c-build" }),
+			REPOS,
+		);
+
+		expect(sessions.startSession).not.toHaveBeenCalled();
+		expect(createComment).toHaveBeenCalledWith("issue-1", {
+			parentId: "c-build",
+			body: expect.stringContaining("couldn't get a GitHub App token"),
+		});
+	});
+
 	it("ignores comments without the mention, and the bot's own comments", async () => {
 		const { handler, sessions } = setup();
 

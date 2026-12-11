@@ -61,6 +61,13 @@ export interface CreateSessionCheckoutInput {
 	workspaceBaseDir?: string;
 	globalSetupScript?: string;
 	onRepoSetupHookEvent?: RepoSetupHookEventHandler;
+	/**
+	 * Optional env provider for remote git commands (`fetch`, `ls-remote`), e.g.
+	 * to authenticate HTTPS remotes with a GitHub App installation token.
+	 */
+	getGitEnv?: (
+		repo: RepositoryConfig,
+	) => Promise<NodeJS.ProcessEnv | undefined>;
 }
 
 export interface CreateSessionCheckoutResult {
@@ -443,6 +450,7 @@ export class GitService {
 		cwd: string,
 		args: string[],
 		timeoutMs = 120_000,
+		env?: NodeJS.ProcessEnv,
 	): Promise<string> {
 		return new Promise((resolve, reject) => {
 			execFile(
@@ -453,6 +461,7 @@ export class GitService {
 					encoding: "utf8",
 					maxBuffer: 64 * 1024 * 1024,
 					timeout: timeoutMs,
+					...(env ? { env } : {}),
 				},
 				(error, stdout, stderr) => {
 					if (error) {
@@ -473,13 +482,14 @@ export class GitService {
 	private fetchCommitFromOrigin(
 		repoPath: string,
 		ref: string,
+		env?: NodeJS.ProcessEnv,
 	): Promise<string> {
 		const key = pathResolve(repoPath);
 		const prev = repoFetchQueues.get(key) ?? Promise.resolve();
 		const next = prev
 			.catch(() => undefined)
 			.then(async () => {
-				await this.runGit(repoPath, ["fetch", "origin", ref]);
+				await this.runGit(repoPath, ["fetch", "origin", ref], 120_000, env);
 				return this.runGit(repoPath, ["rev-parse", "FETCH_HEAD"]);
 			});
 		const tail = next.then(
@@ -501,6 +511,7 @@ export class GitService {
 	private async isBranchTaken(
 		branchName: string,
 		repoPath: string,
+		env?: NodeJS.ProcessEnv,
 	): Promise<boolean> {
 		try {
 			await this.runGit(repoPath, [
@@ -514,12 +525,12 @@ export class GitService {
 			// Not present locally; check remote
 		}
 
-		const remoteOutput = await this.runGit(repoPath, [
-			"ls-remote",
-			"--heads",
-			"origin",
-			`refs/heads/${branchName}`,
-		]);
+		const remoteOutput = await this.runGit(
+			repoPath,
+			["ls-remote", "--heads", "origin", `refs/heads/${branchName}`],
+			60_000,
+			env,
+		);
 		return remoteOutput.length > 0;
 	}
 
@@ -531,6 +542,9 @@ export class GitService {
 	private async reserveUniqueSessionBranch(
 		issue: Issue,
 		repositories: RepositoryConfig[],
+		getGitEnv?: (
+			repo: RepositoryConfig,
+		) => Promise<NodeJS.ProcessEnv | undefined>,
 	): Promise<{ branch: string; release: () => void }> {
 		const stem = this.buildSessionBranchStem(
 			issue.branchName,
@@ -549,7 +563,8 @@ export class GitService {
 
 			let taken = false;
 			for (const repo of repositories) {
-				if (await this.isBranchTaken(candidate, repo.repositoryPath)) {
+				const env = getGitEnv ? await getGitEnv(repo) : undefined;
+				if (await this.isBranchTaken(candidate, repo.repositoryPath, env)) {
 					taken = true;
 					break;
 				}
@@ -638,6 +653,7 @@ export class GitService {
 			workspaceBaseDir: overrideBaseDir,
 			globalSetupScript,
 			onRepoSetupHookEvent,
+			getGitEnv,
 		} = input;
 
 		if (
@@ -901,9 +917,11 @@ export class GitService {
 			const existingTargetBranch =
 				mode === "writable" ? branchOverrides?.get(repo.id) : undefined;
 			const refToFetch = existingTargetBranch ?? resolution.branch;
+			const gitEnv = getGitEnv ? await getGitEnv(repo) : undefined;
 			const commit = await this.fetchCommitFromOrigin(
 				repo.repositoryPath,
 				refToFetch,
+				gitEnv,
 			);
 			prepared.push({
 				repo,
@@ -922,7 +940,11 @@ export class GitService {
 				: [];
 		const reservation =
 			reposNeedingNewBranch.length > 0
-				? await this.reserveUniqueSessionBranch(issue, reposNeedingNewBranch)
+				? await this.reserveUniqueSessionBranch(
+						issue,
+						reposNeedingNewBranch,
+						getGitEnv,
+					)
 				: null;
 
 		const repoPaths: Record<string, string> = {};
