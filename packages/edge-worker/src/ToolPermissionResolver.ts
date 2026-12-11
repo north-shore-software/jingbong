@@ -1,6 +1,7 @@
 import {
 	getAllTools,
 	getCoordinatorTools,
+	getReadOnlyTools,
 	getSafeTools,
 } from "cyrus-claude-runner";
 import type { EdgeWorkerConfig, ILogger, RepositoryConfig } from "cyrus-core";
@@ -12,6 +13,33 @@ import {
 
 /** Prompt type used for label-based tool/prompt selection */
 export type PromptType = "debugger" | "builder" | "scoper" | "orchestrator";
+
+/** Session checkout/execution mode */
+export type SessionMode = "readonly" | "writable";
+
+/** Tools always disallowed in read-only sessions */
+export const READ_ONLY_DISALLOWED_TOOLS = [
+	"Edit",
+	"Write",
+	"NotebookEdit",
+	"Bash",
+] as const;
+
+const FALLBACK_READ_ONLY_TOOLS = [
+	"Read(**)",
+	"WebFetch",
+	"WebSearch",
+	"TaskCreate",
+	"TaskUpdate",
+	"TaskGet",
+	"TaskList",
+	"Task",
+	"ListAgents",
+	"Skill",
+	"Monitor",
+	"LSP",
+	"ToolSearch",
+] as const;
 
 /**
  * Unified tool permission resolver for issue and webhook-triggered sessions.
@@ -75,7 +103,16 @@ export class ToolPermissionResolver {
 	public buildAllowedTools(
 		repositories: RepositoryConfig | RepositoryConfig[],
 		promptType?: PromptType,
+		sessionMode?: SessionMode,
 	): string[] {
+		if (sessionMode === "readonly") {
+			const readOnly = getReadOnlyTools();
+			const base = Array.isArray(readOnly)
+				? readOnly
+				: FALLBACK_READ_ONLY_TOOLS;
+			return [...new Set([...base, "Glob", "Grep"])];
+		}
+
 		const repoArray = Array.isArray(repositories)
 			? repositories
 			: [repositories];
@@ -185,13 +222,19 @@ export class ToolPermissionResolver {
 	public buildDisallowedTools(
 		repositories: RepositoryConfig | RepositoryConfig[],
 		promptType?: PromptType,
+		sessionMode?: SessionMode,
 	): string[] {
 		const repoArray = Array.isArray(repositories)
 			? repositories
 			: [repositories];
 
+		const withReadOnlyDenies = (tools: string[]): string[] =>
+			sessionMode === "readonly"
+				? [...new Set([...tools, ...READ_ONLY_DISALLOWED_TOOLS])]
+				: tools;
+
 		if (repoArray.length === 0) {
-			return this.config.defaultDisallowedTools || [];
+			return withReadOnlyDenies(this.config.defaultDisallowedTools || []);
 		}
 
 		const perRepoTools = repoArray.map((repo) =>
@@ -208,14 +251,15 @@ export class ToolPermissionResolver {
 			);
 		}
 
-		if (intersection.length > 0) {
+		const result = withReadOnlyDenies(intersection);
+		if (result.length > 0) {
 			const repoNames = repoArray.map((r) => r.name).join(", ");
 			this.logger.debug(
-				`Disallowed tools for [${repoNames}]: ${intersection.length} tools (intersection of ${repoArray.length} repo(s))`,
+				`Disallowed tools for [${repoNames}]: ${result.length} tools (intersection of ${repoArray.length} repo(s))`,
 			);
 		}
 
-		return intersection;
+		return result;
 	}
 
 	/**

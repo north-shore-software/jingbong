@@ -1,11 +1,5 @@
 // Logging
 
-// Comment mode
-export {
-	commentSessionId,
-	isCommentSessionId,
-	parseCommentSessionId,
-} from "./comment-sessions.js";
 // Error reporting
 export type {
 	ErrorReporter,
@@ -70,6 +64,7 @@ export {
 } from "./allowed-tools-defaults.js";
 export type {
 	BaseBranchResolution,
+	CommentThreadContext,
 	CyrusAgentSession,
 	CyrusAgentSessionEntry,
 	IssueContext,

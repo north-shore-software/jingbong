@@ -31,6 +31,13 @@ import { WorktreeIncludeService } from "./WorktreeIncludeService.js";
  */
 const claimedSessionBranches = new Set<string>();
 
+/**
+ * Per-repository tail promise used to serialize `git fetch origin <ref>` +
+ * `git rev-parse FETCH_HEAD` so concurrent checkouts on the same repo never
+ * race on the shared `.git/FETCH_HEAD` file.
+ */
+const repoFetchQueues = new Map<string, Promise<unknown>>();
+
 export interface CreateSessionCheckoutInput {
 	/** Short, filesystem-safe, unique identifier per session */
 	sessionKey: string;
@@ -460,6 +467,35 @@ export class GitService {
 	}
 
 	/**
+	 * Fetch a ref from `origin` and resolve its commit SHA while serializing
+	 * per-repository access to `.git/FETCH_HEAD` across concurrent checkouts.
+	 */
+	private fetchCommitFromOrigin(
+		repoPath: string,
+		ref: string,
+	): Promise<string> {
+		const key = pathResolve(repoPath);
+		const prev = repoFetchQueues.get(key) ?? Promise.resolve();
+		const next = prev
+			.catch(() => undefined)
+			.then(async () => {
+				await this.runGit(repoPath, ["fetch", "origin", ref]);
+				return this.runGit(repoPath, ["rev-parse", "FETCH_HEAD"]);
+			});
+		const tail = next.then(
+			() => undefined,
+			() => undefined,
+		);
+		repoFetchQueues.set(key, tail);
+		tail.finally(() => {
+			if (repoFetchQueues.get(key) === tail) {
+				repoFetchQueues.delete(key);
+			}
+		});
+		return next;
+	}
+
+	/**
 	 * Check whether a branch name already exists locally or on `origin`.
 	 */
 	private async isBranchTaken(
@@ -865,11 +901,10 @@ export class GitService {
 			const existingTargetBranch =
 				mode === "writable" ? branchOverrides?.get(repo.id) : undefined;
 			const refToFetch = existingTargetBranch ?? resolution.branch;
-			await this.runGit(repo.repositoryPath, ["fetch", "origin", refToFetch]);
-			const commit = await this.runGit(repo.repositoryPath, [
-				"rev-parse",
-				"FETCH_HEAD",
-			]);
+			const commit = await this.fetchCommitFromOrigin(
+				repo.repositoryPath,
+				refToFetch,
+			);
 			prepared.push({
 				repo,
 				resolution,

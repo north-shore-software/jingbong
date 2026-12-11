@@ -22,7 +22,11 @@ const REPOS = [repo("spock"), repo("mountaineer"), repo("kalaido", "ws-2")];
 
 function setup({
 	awaitingAnswer = false,
-	routed = [REPOS[0]!] as RepositoryConfig[] | null,
+	routed = { repositories: [REPOS[0]!] } as {
+		repositories: RepositoryConfig[];
+		baseBranchOverrides?: Map<string, string>;
+		routingMethod?: string;
+	} | null,
 } = {}) {
 	const tracker = Object.create(
 		LinearIssueTrackerService.prototype,
@@ -47,7 +51,6 @@ function setup({
 			.fn()
 			.mockResolvedValue({ id: "u1", name: "Alice", email: "a@example.com" }),
 		getClient: () => ({ createReaction }),
-		setCommentSessionHeader: vi.fn(),
 	});
 	const sessions = {
 		getTracker: () => tracker,
@@ -94,7 +97,7 @@ const commentWebhook = (body: string, extra: Record<string, unknown> = {}) => ({
 });
 
 describe("CommentModeHandler", () => {
-	it("starts a comment session for a mention and reacts 👀", async () => {
+	it("starts a read-only comment session for a mention and reacts 👀", async () => {
 		const { handler, sessions, createReaction } = setup();
 
 		expect(
@@ -105,19 +108,19 @@ describe("CommentModeHandler", () => {
 			commentId: "c1",
 			emoji: "eyes",
 		});
-		const [webhook] = sessions.startSession.mock.calls[0]!;
-		expect(webhook.agentSession.id).toBe("cmt_issue-1_c1");
-		expect(webhook.agentSession.comment.body).toMatch(
-			/^fix the bug\n\n<reply_rules>/,
-		);
-		expect(webhook.agentSession.comment.body).toContain(
-			"Do not change the issue's status",
-		);
+		const [request] = sessions.startSession.mock.calls[0]!;
+		expect(request.sessionId).toBe("comment-issue-1-c1");
+		expect(request.sessionKey).toBe("c1");
+		expect(request.mode).toBe("readonly");
+		expect(request.rootCommentId).toBe("c1");
+		expect(request.repositories).toEqual([REPOS[0]]);
+		expect(request.prompt).toMatch(/^fix the bug\n\n<reply_rules>/);
+		expect(request.prompt).toContain("Do not change the issue's status");
 	});
 
 	it("continues the thread's session for a mention in a reply", async () => {
 		const { handler, sessions } = setup();
-		sessions.getSession.mockReturnValue({ id: "cmt_issue-1_root" });
+		sessions.getSession.mockReturnValue({ id: "comment-issue-1-root" });
 
 		await handler.handleWebhook(
 			commentWebhook("@jingbong also add tests", {
@@ -127,9 +130,11 @@ describe("CommentModeHandler", () => {
 			[],
 		);
 
-		const [webhook] = sessions.promptSession.mock.calls[0]!;
-		expect(webhook.agentSession.id).toBe("cmt_issue-1_root");
-		expect(webhook.agentActivity.content.body).toMatch(/^also add tests/);
+		const [request] = sessions.promptSession.mock.calls[0]!;
+		expect(request.sessionId).toBe("comment-issue-1-root");
+		expect(request.rootCommentId).toBe("root");
+		expect(request.commentId).toBe("c2");
+		expect(request.prompt).toMatch(/^also add tests/);
 	});
 
 	it("ignores comments without the mention, and the bot's own comments", async () => {
@@ -150,8 +155,8 @@ describe("CommentModeHandler", () => {
 
 		await handler.handleWebhook(commentWebhook("Option B"), []);
 
-		const [webhook] = sessions.promptSession.mock.calls[0]!;
-		expect(webhook.agentActivity.content.body).toBe("Option B");
+		const [request] = sessions.promptSession.mock.calls[0]!;
+		expect(request.prompt).toBe("Option B");
 	});
 
 	it("says it doesn't know the repository, then carries on after @jingbong repo", async () => {
@@ -175,7 +180,7 @@ describe("CommentModeHandler", () => {
 			team: Promise.resolve({ id: "t1", key: "DEF", name: "Default" }),
 			project: Promise.resolve(undefined),
 		} as never);
-		sessions.routeRepositories.mockResolvedValue([REPOS[1]!]);
+		sessions.routeRepositories.mockResolvedValue({ repositories: [REPOS[1]!] });
 		await handler.handleWebhook(
 			commentWebhook("@jingbong repo Mountaineer", {
 				id: "c2",
@@ -193,9 +198,9 @@ describe("CommentModeHandler", () => {
 		expect(createComment.mock.calls[1]![1].body).toContain(
 			"now uses `mountaineer`",
 		);
-		const [webhook, repos] = sessions.startSession.mock.calls[0]!;
-		expect(webhook.agentSession.id).toBe("cmt_issue-1_c1");
-		expect(repos).toBe(REPOS);
+		const [request] = sessions.startSession.mock.calls[0]!;
+		expect(request.sessionId).toBe("comment-issue-1-c1");
+		expect(request.repositories).toEqual([REPOS[1]]);
 	});
 
 	it("refuses a repo command naming another workspace's repository", async () => {

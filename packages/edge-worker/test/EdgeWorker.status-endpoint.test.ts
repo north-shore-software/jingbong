@@ -249,17 +249,13 @@ describe("EdgeWorker - Status Endpoint", () => {
 		it("should decrement activeWebhookCount even when handler throws an error", async () => {
 			edgeWorker = new EdgeWorker(mockConfig);
 
-			// Mock isIssueUnassignedWebhook to return true and make the handler throw
-			const { isIssueUnassignedWebhook } = await import("cyrus-core");
-			vi.mocked(isIssueUnassignedWebhook).mockReturnValue(true);
-
-			// Mock the handler to throw
-			(edgeWorker as any).handleIssueUnassignedWebhook = vi
+			// Mock commentMode.handleWebhook to throw
+			(edgeWorker as any).commentMode.handleWebhook = vi
 				.fn()
 				.mockRejectedValue(new Error("Test error"));
 
 			// Call handleWebhook
-			const mockWebhook = { action: "issueUnassigned", notification: {} };
+			const mockWebhook = { type: "Comment", action: "create", data: {} };
 			await (edgeWorker as any).handleWebhook(mockWebhook, [mockRepository]);
 
 			// Count should still be 0 after error (finally block executed)

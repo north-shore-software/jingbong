@@ -43,10 +43,14 @@ export type {
 	ActivityPostOptions,
 	ActivityPostResult,
 	ActivitySignal,
+	CommentThreadActivitySinkOptions,
 	IActivitySink,
 } from "./sinks/index.js";
-export { LinearActivitySink } from "./sinks/index.js";
-export type { PromptType } from "./ToolPermissionResolver.js";
+export {
+	CommentThreadActivitySink,
+	LinearActivitySink,
+} from "./sinks/index.js";
+export type { PromptType, SessionMode } from "./ToolPermissionResolver.js";
 export { ToolPermissionResolver } from "./ToolPermissionResolver.js";
 export type { EdgeWorkerEvents } from "./types.js";
 // User access control

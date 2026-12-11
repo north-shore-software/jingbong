@@ -155,12 +155,15 @@ describe("EdgeWorker - Screenshot Upload Guidance Hooks", () => {
 		});
 
 		// Mock AgentSessionManager
+		const mockSession: any = {
+			id: "agent-session-123",
+			issueId: "issue-123",
+			workspace: { path: "/test/workspaces/TEST-123", isGitWorktree: true },
+			repositories: [{ repositoryId: "test-repo", baseBranchName: "main" }],
+		};
 		mockAgentSessionManager = {
-			createCyrusAgentSession: vi.fn(),
-			getSession: vi.fn().mockReturnValue({
-				issueId: "issue-123",
-				workspace: { path: "/test/workspaces/TEST-123" },
-			}),
+			createCyrusAgentSession: vi.fn().mockReturnValue(mockSession),
+			getSession: vi.fn().mockReturnValue(mockSession),
 			addAgentRunner: vi.fn(),
 			getAllAgentRunners: vi.fn().mockReturnValue([]),
 			serializeState: vi.fn().mockReturnValue({ sessions: {}, entries: {} }),
@@ -168,6 +171,8 @@ describe("EdgeWorker - Screenshot Upload Guidance Hooks", () => {
 			postAnalyzingThought: vi.fn().mockResolvedValue(null),
 			createThoughtActivity: vi.fn().mockResolvedValue(undefined),
 			setActivitySink: vi.fn(),
+			getActivitySink: vi.fn().mockReturnValue(undefined),
+			waitForPendingMessages: vi.fn().mockResolvedValue(undefined),
 			on: vi.fn(),
 		};
 		vi.mocked(AgentSessionManager).mockImplementation(function () {
@@ -236,6 +241,20 @@ Issue: {{issue_identifier}}`;
 			mockRepository.linearWorkspaceId,
 			mockIssueTracker,
 		);
+		vi.spyOn(
+			(edgeWorker as any).gitService,
+			"createSessionCheckout",
+		).mockResolvedValue({
+			workspace: { path: "/test/workspaces/TEST-123", isGitWorktree: true },
+			checkout: {
+				mode: "readonly",
+				repos: { "test-repo": { baseBranch: "main", commit: "abc1234" } },
+			},
+		});
+		vi.spyOn(
+			(edgeWorker as any).gitService,
+			"removeSessionWorktree",
+		).mockResolvedValue(undefined);
 	});
 
 	afterEach(() => {
@@ -325,9 +344,17 @@ Issue: {{issue_identifier}}`;
 			};
 
 			// Act
-			await (edgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
+			await edgeWorker.startSession({
+				sessionId: webhook.agentSession.id,
+				sessionKey: "root1234",
+				mode: "readonly",
+				workspaceId: webhook.organizationId,
+				issue: mockIssue,
+				rootCommentId: "root1234",
+				commentId: "root1234",
+				prompt: webhook.agentSession.comment?.body || "",
+				repositories: [mockRepository],
+			});
 
 			// Assert
 			const playwrightHook = findHookMatcher("playwright_screenshot");
@@ -355,9 +382,17 @@ Issue: {{issue_identifier}}`;
 			};
 
 			// Act
-			await (edgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
+			await edgeWorker.startSession({
+				sessionId: webhook.agentSession.id,
+				sessionKey: "root1234",
+				mode: "readonly",
+				workspaceId: webhook.organizationId,
+				issue: mockIssue,
+				rootCommentId: "root1234",
+				commentId: "root1234",
+				prompt: webhook.agentSession.comment?.body || "",
+				repositories: [mockRepository],
+			});
 
 			// Get the hook and execute it
 			const playwrightHook = findHookMatcher("playwright_screenshot");
@@ -395,9 +430,17 @@ Issue: {{issue_identifier}}`;
 			};
 
 			// Act
-			await (edgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
+			await edgeWorker.startSession({
+				sessionId: webhook.agentSession.id,
+				sessionKey: "root1234",
+				mode: "readonly",
+				workspaceId: webhook.organizationId,
+				issue: mockIssue,
+				rootCommentId: "root1234",
+				commentId: "root1234",
+				prompt: webhook.agentSession.comment?.body || "",
+				repositories: [mockRepository],
+			});
 
 			const playwrightHook = findHookMatcher("playwright_screenshot");
 			const additionalContext = await executeHookAndGetContext(
@@ -433,9 +476,17 @@ Issue: {{issue_identifier}}`;
 			};
 
 			// Act
-			await (edgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
+			await edgeWorker.startSession({
+				sessionId: webhook.agentSession.id,
+				sessionKey: "root1234",
+				mode: "readonly",
+				workspaceId: webhook.organizationId,
+				issue: mockIssue,
+				rootCommentId: "root1234",
+				commentId: "root1234",
+				prompt: webhook.agentSession.comment?.body || "",
+				repositories: [mockRepository],
+			});
 
 			const playwrightHook = findHookMatcher("playwright_screenshot");
 			const screenshotPath = "/tmp/screenshot-abc123.png";
@@ -476,9 +527,17 @@ Issue: {{issue_identifier}}`;
 			};
 
 			// Act
-			await (edgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
+			await edgeWorker.startSession({
+				sessionId: webhook.agentSession.id,
+				sessionKey: "root1234",
+				mode: "readonly",
+				workspaceId: webhook.organizationId,
+				issue: mockIssue,
+				rootCommentId: "root1234",
+				commentId: "root1234",
+				prompt: webhook.agentSession.comment?.body || "",
+				repositories: [mockRepository],
+			});
 
 			// Assert - there should be a hook for the chrome devtools screenshot tool
 			const devtoolsHook = findHookMatcher(
@@ -508,9 +567,17 @@ Issue: {{issue_identifier}}`;
 			};
 
 			// Act
-			await (edgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
+			await edgeWorker.startSession({
+				sessionId: webhook.agentSession.id,
+				sessionKey: "root1234",
+				mode: "readonly",
+				workspaceId: webhook.organizationId,
+				issue: mockIssue,
+				rootCommentId: "root1234",
+				commentId: "root1234",
+				prompt: webhook.agentSession.comment?.body || "",
+				repositories: [mockRepository],
+			});
 
 			const devtoolsHook = findHookMatcher(
 				"mcp__chrome-devtools__take_screenshot",

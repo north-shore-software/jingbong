@@ -4,6 +4,8 @@
  * @module sinks
  */
 
+export type { CommentThreadActivitySinkOptions } from "./CommentThreadActivitySink.js";
+export { CommentThreadActivitySink } from "./CommentThreadActivitySink.js";
 export type {
 	ActivityPostOptions,
 	ActivityPostResult,

@@ -132,13 +132,16 @@ describe("EdgeWorker - Label-Based Prompt Command", () => {
 		});
 
 		// Mock AgentSessionManager
+		const mockSession: any = {
+			id: "agent-session-123",
+			claudeSessionId: "claude-session-123",
+			workspace: { path: "/test/workspaces/TEST-123", isGitWorktree: true },
+			repositories: [{ repositoryId: "test-repo", baseBranchName: "main" }],
+			claudeRunner: mockClaudeRunner,
+		};
 		mockAgentSessionManager = {
-			createCyrusAgentSession: vi.fn(),
-			getSession: vi.fn().mockReturnValue({
-				claudeSessionId: "claude-session-123",
-				workspace: { path: "/test/workspaces/TEST-123" },
-				claudeRunner: mockClaudeRunner,
-			}),
+			createCyrusAgentSession: vi.fn().mockReturnValue(mockSession),
+			getSession: vi.fn().mockReturnValue(mockSession),
 			addAgentRunner: vi.fn(),
 			getAllAgentRunners: vi.fn().mockReturnValue([]),
 			serializeState: vi.fn().mockReturnValue({ sessions: {}, entries: {} }),
@@ -146,6 +149,8 @@ describe("EdgeWorker - Label-Based Prompt Command", () => {
 			postAnalyzingThought: vi.fn().mockResolvedValue(null),
 			createThoughtActivity: vi.fn().mockResolvedValue(undefined),
 			setActivitySink: vi.fn(),
+			getActivitySink: vi.fn().mockReturnValue(undefined),
+			waitForPendingMessages: vi.fn().mockResolvedValue(undefined),
 			on: vi.fn(), // EventEmitter method
 		};
 		vi.mocked(AgentSessionManager).mockImplementation(function () {
@@ -230,38 +235,46 @@ Issue: {{issue_identifier}}`;
 			mockRepository.linearWorkspaceId,
 			mockIssueTracker,
 		);
+		vi.spyOn(
+			(edgeWorker as any).gitService,
+			"createSessionCheckout",
+		).mockResolvedValue({
+			workspace: { path: "/test/workspaces/TEST-123", isGitWorktree: true },
+			checkout: {
+				mode: "readonly",
+				repos: { "test-repo": { baseBranch: "main", commit: "abc1234" } },
+			},
+		});
+		vi.spyOn(
+			(edgeWorker as any).gitService,
+			"removeSessionWorktree",
+		).mockResolvedValue(undefined);
 	});
 
 	afterEach(() => {
 		vi.restoreAllMocks();
 	});
 
+	const startWithPrompt = async (prompt: string) => {
+		const issue = await mockLinearClient.issue("issue-123");
+		await edgeWorker.startSession({
+			sessionId: "agent-session-123",
+			sessionKey: "root1234",
+			mode: "readonly",
+			workspaceId: "test-workspace",
+			issue,
+			rootCommentId: "root1234",
+			commentId: "root1234",
+			prompt,
+			repositories: [mockRepository],
+		});
+	};
+
 	it("should use label-based prompt when /label-based-prompt command is mentioned", async () => {
-		// Arrange
-		const createdWebhook: LinearAgentSessionCreatedWebhook = {
-			type: "Issue",
-			action: "agentSessionCreated",
-			organizationId: "test-workspace",
-			agentSession: {
-				id: "agent-session-123",
-				issue: {
-					id: "issue-123",
-					identifier: "TEST-123",
-					team: { key: "TEST" },
-				},
-				comment: {
-					body: "@cyrus /label-based-prompt can you work on this issue?",
-				},
-			},
-		};
+		await startWithPrompt(
+			"@cyrus /label-based-prompt can you work on this issue?",
+		);
 
-		// Act
-		const handleAgentSessionCreatedWebhook = (
-			edgeWorker as any
-		).handleAgentSessionCreatedWebhook.bind(edgeWorker);
-		await handleAgentSessionCreatedWebhook(createdWebhook, [mockRepository]);
-
-		// Assert
 		expect(vi.mocked(ClaudeRunner)).toHaveBeenCalled();
 		expect(capturedPrompt).toBeDefined();
 		expect(capturedPrompt).not.toBeNull();
@@ -280,31 +293,8 @@ Issue: {{issue_identifier}}`;
 	});
 
 	it("should use regular mention prompt when /label-based-prompt is NOT mentioned", async () => {
-		// Arrange
-		const createdWebhook: LinearAgentSessionCreatedWebhook = {
-			type: "Issue",
-			action: "agentSessionCreated",
-			organizationId: "test-workspace",
-			agentSession: {
-				id: "agent-session-123",
-				issue: {
-					id: "issue-123",
-					identifier: "TEST-123",
-					team: { key: "TEST" },
-				},
-				comment: {
-					body: "@cyrus can you help me with this issue?",
-				},
-			},
-		};
+		await startWithPrompt("@cyrus can you help me with this issue?");
 
-		// Act
-		const handleAgentSessionCreatedWebhook = (
-			edgeWorker as any
-		).handleAgentSessionCreatedWebhook.bind(edgeWorker);
-		await handleAgentSessionCreatedWebhook(createdWebhook, [mockRepository]);
-
-		// Assert
 		expect(vi.mocked(ClaudeRunner)).toHaveBeenCalled();
 		expect(capturedPrompt).toBeDefined();
 		expect(capturedPrompt).not.toBeNull();
@@ -321,31 +311,8 @@ Issue: {{issue_identifier}}`;
 	});
 
 	it("should include system prompt when /label-based-prompt is used", async () => {
-		// Arrange
-		const createdWebhook: LinearAgentSessionCreatedWebhook = {
-			type: "Issue",
-			action: "agentSessionCreated",
-			organizationId: "test-workspace",
-			agentSession: {
-				id: "agent-session-123",
-				issue: {
-					id: "issue-123",
-					identifier: "TEST-123",
-					team: { key: "TEST" },
-				},
-				comment: {
-					body: "@cyrus /label-based-prompt please debug this issue",
-				},
-			},
-		};
+		await startWithPrompt("@cyrus /label-based-prompt please debug this issue");
 
-		// Act
-		const handleAgentSessionCreatedWebhook = (
-			edgeWorker as any
-		).handleAgentSessionCreatedWebhook.bind(edgeWorker);
-		await handleAgentSessionCreatedWebhook(createdWebhook, [mockRepository]);
-
-		// Assert
 		expect(vi.mocked(ClaudeRunner)).toHaveBeenCalled();
 		expect(capturedClaudeRunnerConfig).toBeDefined();
 
@@ -353,42 +320,17 @@ Issue: {{issue_identifier}}`;
 		expect(capturedClaudeRunnerConfig.appendSystemPrompt).toContain(
 			"You are in debugger mode. Fix bugs systematically.",
 		);
-		// Note: LAST_MESSAGE_MARKER removed as part of three-phase execution system
 	});
 
 	it("should NOT include system prompt content for regular mentions without /label-based-prompt", async () => {
-		// Arrange
-		const createdWebhook: LinearAgentSessionCreatedWebhook = {
-			type: "Issue",
-			action: "agentSessionCreated",
-			organizationId: "test-workspace",
-			agentSession: {
-				id: "agent-session-123",
-				issue: {
-					id: "issue-123",
-					identifier: "TEST-123",
-					team: { key: "TEST" },
-				},
-				comment: {
-					body: "@cyrus please help with this bug",
-				},
-			},
-		};
+		await startWithPrompt("@cyrus please help with this bug");
 
-		// Act
-		const handleAgentSessionCreatedWebhook = (
-			edgeWorker as any
-		).handleAgentSessionCreatedWebhook.bind(edgeWorker);
-		await handleAgentSessionCreatedWebhook(createdWebhook, [mockRepository]);
-
-		// Assert
 		expect(vi.mocked(ClaudeRunner)).toHaveBeenCalled();
 		expect(capturedClaudeRunnerConfig).toBeDefined();
 
-		// Should NOT include debugger system prompt for regular mentions - only the marker
+		// Should NOT include debugger system prompt for regular mentions
 		expect(capturedClaudeRunnerConfig.appendSystemPrompt).not.toContain(
 			"You are in debugger mode. Fix bugs systematically.",
 		);
-		// Note: LAST_MESSAGE_MARKER removed as part of three-phase execution system
 	});
 });

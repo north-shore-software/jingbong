@@ -119,6 +119,14 @@ export interface IssueRunnerConfigInput {
 	 */
 	sandboxWritablePaths?: string[];
 	/**
+	 * Session execution mode ("readonly" | "writable").
+	 * Defaults to `session.checkout?.mode`. When `"readonly"`, the worktree is
+	 * excluded from sandbox `allowWrite`, write/git hooks and mutating MCP/GitHub
+	 * credentials are omitted, Codex uses `read-only` sandbox, and OpenCode runs
+	 * with `standalone: true` so per-run permission rules take effect.
+	 */
+	sessionMode?: "readonly" | "writable";
+	/**
 	 * GitHub App installation token matched to the session repository's org
 	 * (from the cyrus-hosted-pushed token store). When set, it's exposed to
 	 * the session ONLY as `CYRUS_GH_TOKEN` — the droplet's gh wrapper maps
@@ -183,21 +191,26 @@ export class RunnerConfigBuilder {
 		runnerType: RunnerType;
 	} {
 		const log = input.logger;
+		const isReadOnly =
+			(input.sessionMode ?? input.session.checkout?.mode) === "readonly";
 
 		// Configure hooks: PostToolUse for screenshot tools + PR-marker enforcement,
 		// plus the Stop hook that blocks the session when work is unshipped.
+		// Read-only sessions omit write/git/PR hooks so they never get nudged to
+		// commit, push, or open a PR.
 		const screenshotHooks = this.buildScreenshotHooks(log);
-		const prMarkerHook = buildPrMarkerHook(log);
-		const intentToAddHook = buildIntentToAddHook(log);
-		const stopHook = this.buildStopHook(log);
-		const hooks: Partial<Record<HookEvent, HookCallbackMatcher[]>> = {
-			...stopHook,
-			PostToolUse: [
-				...(screenshotHooks.PostToolUse ?? []),
-				...(prMarkerHook.PostToolUse ?? []),
-				...(intentToAddHook.PostToolUse ?? []),
-			],
-		};
+		const hooks: Partial<Record<HookEvent, HookCallbackMatcher[]>> = isReadOnly
+			? {
+					PostToolUse: [...(screenshotHooks.PostToolUse ?? [])],
+				}
+			: {
+					...this.buildStopHook(log),
+					PostToolUse: [
+						...(screenshotHooks.PostToolUse ?? []),
+						...(buildPrMarkerHook(log).PostToolUse ?? []),
+						...(buildIntentToAddHook(log).PostToolUse ?? []),
+					],
+				};
 
 		// Determine runner type and model override from selectors
 		const runnerSelection = this.runnerSelector.determineRunnerSelection(
@@ -250,11 +263,13 @@ export class RunnerConfigBuilder {
 		const resolvedWorkspaceId =
 			input.linearWorkspaceId ??
 			input.requireLinearWorkspaceId(input.repository);
-		const mcpConfig = this.mcpConfigProvider.buildMcpConfig(
-			input.repository.id,
-			resolvedWorkspaceId,
-			input.sessionId,
-		);
+		const mcpConfig = isReadOnly
+			? undefined
+			: this.mcpConfigProvider.buildMcpConfig(
+					input.repository.id,
+					resolvedWorkspaceId,
+					input.sessionId,
+				);
 		// Repo-override vs platform-default resolution for MCP config paths:
 		//   - If the routed repo has its own `allowedTools` override, it
 		//     also owns its own MCP config — use `repository.mcpConfigPath`
@@ -265,13 +280,15 @@ export class RunnerConfigBuilder {
 		//     (`linearMcpConfigs` / `githubMcpConfigs`).
 		// This guarantees the agent's permission rules and the loaded MCP
 		// server set always come from the same scope.
-		const mcpConfigPath = resolveIssueMcpConfigPath(
-			input.repository,
-			input.platformMcpConfigOverrides,
-			this.mcpConfigProvider.buildMergedMcpConfigPath.bind(
-				this.mcpConfigProvider,
-			),
-		);
+		const mcpConfigPath = isReadOnly
+			? undefined
+			: resolveIssueMcpConfigPath(
+					input.repository,
+					input.platformMcpConfigOverrides,
+					this.mcpConfigProvider.buildMergedMcpConfigPath.bind(
+						this.mcpConfigProvider,
+					),
+				);
 
 		// Multi-repo sessions place each repo in a sibling sub-worktree of the
 		// cwd (the workspace container). Register those sub-worktrees as
@@ -319,7 +336,7 @@ export class RunnerConfigBuilder {
 			// - Pass CA cert path via env for MITM TLS termination
 			...(runnerType === "claude" &&
 				input.sandboxSettings &&
-				this.buildSandboxConfig(input)),
+				this.buildSandboxConfig(input, isReadOnly)),
 			// AskUserQuestion callback - only for Claude runner
 			...(runnerType === "claude" &&
 				input.createAskUserQuestionCallback && {
@@ -335,6 +352,9 @@ export class RunnerConfigBuilder {
 					input.repository.opencode?.stateScope ??
 					input.opencodeGlobalStateScope,
 				opencodeStateKey: input.repository.id,
+				// OpenCode's background service ignores per-run permission rules;
+				// standalone mode ensures read-only permissions actually apply.
+				...(isReadOnly && { standalone: true }),
 			}),
 			onMessage: input.onMessage,
 			onError: input.onError,
@@ -347,7 +367,7 @@ export class RunnerConfigBuilder {
 		// only — never GH_TOKEN, which customers set themselves (e.g. private
 		// npm registries on GitHub Packages); the droplet's gh wrapper maps
 		// CYRUS_GH_TOKEN to GH_TOKEN inside the gh process.
-		if (input.githubToken) {
+		if (input.githubToken && !isReadOnly) {
 			config.additionalEnv = {
 				...config.additionalEnv,
 				CYRUS_GH_TOKEN: input.githubToken,
@@ -372,20 +392,31 @@ export class RunnerConfigBuilder {
 
 		// When the egress sandbox is enabled, give Codex the same filesystem
 		// posture Claude gets (see buildSandboxConfig): writes restricted to the
-		// worktree, reads restricted to the worktree + allowed directories (home
-		// is denied by omission). The Codex runner turns this into a per-thread
-		// app-server permission profile (read/write allow-list).
-		if (runnerType === "codex" && input.sandboxSettings) {
-			config.sandboxSettings = {
-				allowWrite: [input.session.workspace.path],
-				allowRead: [input.session.workspace.path, ...input.allowedDirectories],
-			};
+		// worktree (or empty for read-only sessions), reads restricted to the
+		// worktree + allowed directories (home is denied by omission).
+		if (runnerType === "codex") {
+			if (isReadOnly) {
+				config.sandbox = "read-only";
+			}
+			if (input.sandboxSettings) {
+				config.sandboxSettings = {
+					allowWrite: isReadOnly ? [] : [input.session.workspace.path],
+					allowRead: [
+						input.session.workspace.path,
+						...input.allowedDirectories,
+					],
+				};
+			}
 		}
 
 		// Operator-whitelisted extra writable paths (e.g. `~/.supabase`). Codex
 		// adds these as writable roots in both its default workspace-write mode
 		// and the egress-sandbox profile, so containment is otherwise unchanged.
-		if (runnerType === "codex" && input.sandboxWritablePaths?.length) {
+		if (
+			runnerType === "codex" &&
+			!isReadOnly &&
+			input.sandboxWritablePaths?.length
+		) {
 			config.writableRoots = input.sandboxWritablePaths;
 		}
 
@@ -396,6 +427,7 @@ export class RunnerConfigBuilder {
 		// session already has Edit/Write, so read-only tool sets stay read-only.
 		if (
 			runnerType === "claude" &&
+			!isReadOnly &&
 			input.sandboxSettings &&
 			input.sandboxWritablePaths?.length
 		) {
@@ -451,6 +483,7 @@ export class RunnerConfigBuilder {
 	 */
 	private buildSandboxConfig(
 		input: IssueRunnerConfigInput,
+		isReadOnly = false,
 	): Record<string, unknown> {
 		const result: Record<string, unknown> = {};
 
@@ -471,19 +504,22 @@ export class RunnerConfigBuilder {
 					// allowedDirectories contains the attachments dir, repo paths, and git
 					// metadata dirs — all of which need OS-level read access alongside the worktree.
 					// Operator-whitelisted writable paths (sandbox.writablePaths) are
-					// also readable, carving them out of the `~/` deny.
+					// also readable for writable sessions, carving them out of the `~/` deny.
 					allowRead: [
 						".",
 						...input.allowedDirectories,
-						...(input.sandboxWritablePaths ?? []),
+						...(isReadOnly ? [] : (input.sandboxWritablePaths ?? [])),
 					],
 					denyRead: ["~/"],
-					// Restrict subprocess writes to the session worktree plus any
-					// operator-whitelisted paths
-					allowWrite: [
-						input.session.workspace.path,
-						...(input.sandboxWritablePaths ?? []),
-					],
+					// Read-only sessions must not allow writes to the worktree.
+					// Writable sessions restrict subprocess writes to the worktree plus
+					// any operator-whitelisted paths.
+					allowWrite: isReadOnly
+						? []
+						: [
+								input.session.workspace.path,
+								...(input.sandboxWritablePaths ?? []),
+							],
 				},
 			};
 		}

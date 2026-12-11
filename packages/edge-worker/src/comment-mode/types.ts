@@ -1,6 +1,47 @@
 import type { ILogger, Issue, RepositoryConfig } from "cyrus-core";
 import type { LinearIssueTrackerService } from "cyrus-linear-event-transport";
+import type { SessionMode } from "../ToolPermissionResolver.js";
 import type { CommentSkill } from "./skills.js";
+
+export interface CommentSessionCreator {
+	id: string;
+	name?: string;
+	email?: string;
+}
+
+export interface RoutedRepositories {
+	repositories: RepositoryConfig[];
+	baseBranchOverrides?: Map<string, string>;
+	routingMethod?: string;
+}
+
+export interface StartCommentSessionRequest {
+	sessionId: string;
+	/** Short, filesystem-safe key used for the session's worktree path */
+	sessionKey: string;
+	mode: SessionMode;
+	workspaceId: string;
+	issue: Issue;
+	rootCommentId: string;
+	commentId: string;
+	prompt: string;
+	repositories: RepositoryConfig[];
+	baseBranchOverrides?: Map<string, string>;
+	routingMethod?: string;
+	creator?: CommentSessionCreator;
+	createdAt?: string;
+}
+
+export interface PromptCommentSessionRequest {
+	sessionId: string;
+	workspaceId: string;
+	issue: Issue;
+	rootCommentId: string;
+	commentId: string;
+	prompt: string;
+	creator?: CommentSessionCreator;
+	createdAt?: string;
+}
 
 /** What comment mode needs from the EdgeWorker. */
 export interface CommentModeHost {

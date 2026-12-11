@@ -121,9 +121,18 @@ export class AgentSessionManager extends EventEmitter {
 	}
 
 	/**
+	 * Wait for all currently queued messages for a session to finish processing.
+	 * Callers should await this before removing a session's worktree so final
+	 * responses (and headers reading from the workspace) finish posting first.
+	 */
+	async waitForPendingMessages(sessionId: string): Promise<void> {
+		await (this.messageProcessingQueues.get(sessionId) ?? Promise.resolve());
+	}
+
+	/**
 	 * Get the activity sink for a session.
 	 */
-	private getActivitySink(sessionId: string): IActivitySink | undefined {
+	getActivitySink(sessionId: string): IActivitySink | undefined {
 		return this.activitySinks.get(sessionId);
 	}
 

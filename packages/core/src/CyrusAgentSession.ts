@@ -63,6 +63,16 @@ export type SessionCheckout =
 	| { mode: "readonly"; repos: Record<string, ReadonlyRepoCheckout> }
 	| { mode: "writable"; repos: Record<string, WritableRepoCheckout> };
 
+/**
+ * Durable Linear comment-thread reply target for sessions started from
+ * comments (so the activity sink can be recreated after a restart).
+ */
+export interface CommentThreadContext {
+	workspaceId: string;
+	issueId: string;
+	rootCommentId: string;
+}
+
 export interface Workspace {
 	path: string;
 	isGitWorktree: boolean;
@@ -111,6 +121,10 @@ export interface CyrusAgentSession {
 	workspace: Workspace;
 	/** Durable per-repo checkout state for session-scoped checkouts */
 	checkout?: SessionCheckout;
+	/** Short, filesystem-safe key used for the session's worktree path */
+	sessionKey?: string;
+	/** Linear comment thread target for comment-mode sessions */
+	commentThread?: CommentThreadContext;
 	// NOTE: Only one of these will be populated
 	claudeSessionId?: string; // Claude-specific session ID (assigned once it initializes)
 	geminiSessionId?: string; // Gemini-specific session ID (assigned once it initializes)
