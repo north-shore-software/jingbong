@@ -22,7 +22,13 @@ import type {
 	IIssueTrackerService,
 	ILogger,
 } from "cyrus-core";
-import { AgentActivitySignal, createLogger } from "cyrus-core";
+import {
+	AgentActivityContentType,
+	AgentActivitySignal,
+	createLogger,
+} from "cyrus-core";
+
+import type { IActivitySink } from "./sinks/index.js";
 
 /**
  * Pending question data stored while awaiting user response
@@ -45,6 +51,12 @@ export interface AskUserQuestionHandlerDeps {
 	 * @param organizationId - Linear organization/workspace ID
 	 */
 	getIssueTracker: (organizationId: string) => IIssueTrackerService | null;
+	/**
+	 * Optional per-session activity sink lookup. When present for a session
+	 * (e.g. CommentThreadActivitySink), elicitations are posted through the sink
+	 * instead of calling `issueTracker.createAgentActivity` directly.
+	 */
+	getActivitySink?: (sessionId: string) => IActivitySink | undefined;
 }
 
 /**
@@ -164,17 +176,32 @@ export class AskUserQuestionHandler {
 
 		const elicitationBody = `${question.question}\n\n${optionsText}`;
 
-		// Post elicitation to Linear
+		// Post elicitation via session sink when available, falling back to issueTracker
 		try {
-			await issueTracker.createAgentActivity({
-				agentSessionId: linearAgentSessionId,
-				content: {
-					type: "elicitation",
-					body: elicitationBody,
-				},
-				signal: AgentActivitySignal.Select,
-				signalMetadata: { options },
-			});
+			const sink = this.deps.getActivitySink?.(linearAgentSessionId);
+			if (sink) {
+				await sink.postActivity(
+					linearAgentSessionId,
+					{
+						type: AgentActivityContentType.Elicitation,
+						body: elicitationBody,
+					},
+					{
+						signal: "select",
+						signalMetadata: { options },
+					},
+				);
+			} else {
+				await issueTracker.createAgentActivity({
+					agentSessionId: linearAgentSessionId,
+					content: {
+						type: "elicitation",
+						body: elicitationBody,
+					},
+					signal: AgentActivitySignal.Select,
+					signalMetadata: { options },
+				});
+			}
 
 			this.logger.debug(
 				`Posted elicitation with ${options.length} options for session ${linearAgentSessionId}`,

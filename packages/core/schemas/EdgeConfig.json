@@ -318,84 +318,6 @@
 										"additionalProperties": false
 									}
 								]
-							},
-							"graphite-orchestrator": {
-								"anyOf": [
-									{
-										"type": "array",
-										"items": {
-											"type": "string"
-										}
-									},
-									{
-										"type": "object",
-										"properties": {
-											"labels": {
-												"type": "array",
-												"items": {
-													"type": "string"
-												}
-											},
-											"allowedTools": {
-												"anyOf": [
-													{
-														"type": "array",
-														"items": {
-															"type": "string"
-														}
-													},
-													{
-														"type": "string",
-														"const": "readOnly"
-													},
-													{
-														"type": "string",
-														"const": "safe"
-													},
-													{
-														"type": "string",
-														"const": "all"
-													},
-													{
-														"type": "string",
-														"const": "coordinator"
-													}
-												]
-											},
-											"disallowedTools": {
-												"type": "array",
-												"items": {
-													"type": "string"
-												}
-											}
-										},
-										"required": ["labels"],
-										"additionalProperties": false
-									}
-								]
-							},
-							"graphite": {
-								"anyOf": [
-									{
-										"type": "array",
-										"items": {
-											"type": "string"
-										}
-									},
-									{
-										"type": "object",
-										"properties": {
-											"labels": {
-												"type": "array",
-												"items": {
-													"type": "string"
-												}
-											}
-										},
-										"required": ["labels"],
-										"additionalProperties": false
-									}
-								]
 							}
 						},
 						"additionalProperties": false
@@ -841,44 +763,6 @@
 					"additionalProperties": false
 				},
 				"orchestrator": {
-					"type": "object",
-					"properties": {
-						"allowedTools": {
-							"anyOf": [
-								{
-									"type": "array",
-									"items": {
-										"type": "string"
-									}
-								},
-								{
-									"type": "string",
-									"const": "readOnly"
-								},
-								{
-									"type": "string",
-									"const": "safe"
-								},
-								{
-									"type": "string",
-									"const": "all"
-								},
-								{
-									"type": "string",
-									"const": "coordinator"
-								}
-							]
-						},
-						"disallowedTools": {
-							"type": "array",
-							"items": {
-								"type": "string"
-							}
-						}
-					},
-					"additionalProperties": false
-				},
-				"graphite-orchestrator": {
 					"type": "object",
 					"properties": {
 						"allowedTools": {

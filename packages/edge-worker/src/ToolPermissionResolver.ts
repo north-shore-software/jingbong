@@ -1,6 +1,7 @@
 import {
 	getAllTools,
 	getCoordinatorTools,
+	getReadOnlyTools,
 	getSafeTools,
 } from "cyrus-claude-runner";
 import type { EdgeWorkerConfig, ILogger, RepositoryConfig } from "cyrus-core";
@@ -11,12 +12,53 @@ import {
 } from "cyrus-core";
 
 /** Prompt type used for label-based tool/prompt selection */
-export type PromptType =
-	| "debugger"
-	| "builder"
-	| "scoper"
-	| "orchestrator"
-	| "graphite-orchestrator";
+export type PromptType = "debugger" | "builder" | "scoper" | "orchestrator";
+
+/** Session checkout/execution mode */
+export type SessionMode = "readonly" | "writable";
+
+/** Tools always disallowed in read-only sessions */
+export const READ_ONLY_DISALLOWED_TOOLS = [
+	"Edit",
+	"Write",
+	"NotebookEdit",
+	"Bash",
+] as const;
+
+/** Tools always disallowed in isolated writable sessions (Jingbong pushes/opens PRs itself) */
+export const WRITABLE_DISALLOWED_TOOLS = [
+	"Bash(git push:*)",
+	"Bash(gh:*)",
+] as const;
+
+/** Default allowed toolset for isolated writable sessions (no MCP tools) */
+export const WRITABLE_DEFAULT_ALLOWED_TOOLS = [
+	"Read",
+	"Glob",
+	"Grep",
+	"Edit",
+	"Write",
+	"Bash",
+	"TodoWrite",
+	"WebFetch",
+	"WebSearch",
+] as const;
+
+const FALLBACK_READ_ONLY_TOOLS = [
+	"Read(**)",
+	"WebFetch",
+	"WebSearch",
+	"TaskCreate",
+	"TaskUpdate",
+	"TaskGet",
+	"TaskList",
+	"Task",
+	"ListAgents",
+	"Skill",
+	"Monitor",
+	"LSP",
+	"ToolSearch",
+] as const;
 
 /**
  * Unified tool permission resolver for issue and webhook-triggered sessions.
@@ -80,10 +122,34 @@ export class ToolPermissionResolver {
 	public buildAllowedTools(
 		repositories: RepositoryConfig | RepositoryConfig[],
 		promptType?: PromptType,
+		sessionMode?: SessionMode,
 	): string[] {
+		if (sessionMode === "readonly") {
+			const readOnly = getReadOnlyTools();
+			const base = Array.isArray(readOnly)
+				? readOnly
+				: FALLBACK_READ_ONLY_TOOLS;
+			return [...new Set([...base, "Glob", "Grep"])];
+		}
+
 		const repoArray = Array.isArray(repositories)
 			? repositories
 			: [repositories];
+
+		if (sessionMode === "writable") {
+			const hasExplicitRepoTools = repoArray.some(
+				(r) => Array.isArray(r.allowedTools) && r.allowedTools.length > 0,
+			);
+			if (!hasExplicitRepoTools) {
+				return [...WRITABLE_DEFAULT_ALLOWED_TOOLS];
+			}
+			const perRepoTools = repoArray.map((repo) =>
+				this.buildAllowedToolsForRepo(repo, promptType).filter(
+					(t) => !t.startsWith("mcp__"),
+				),
+			);
+			return [...new Set(perRepoTools.flat())];
+		}
 
 		if (repoArray.length === 0) {
 			const baseTools =
@@ -144,13 +210,10 @@ export class ToolPermissionResolver {
 		repository: RepositoryConfig,
 		promptType?: PromptType,
 	): string[] {
-		const effectivePromptType =
-			promptType === "graphite-orchestrator" ? "orchestrator" : promptType;
-
 		// Priority order:
 		// 1. Repository-specific prompt type configuration
-		const promptConfig = effectivePromptType
-			? repository.labelPrompts?.[effectivePromptType]
+		const promptConfig = promptType
+			? repository.labelPrompts?.[promptType]
 			: undefined;
 		const promptAllowedTools =
 			promptConfig && !Array.isArray(promptConfig)
@@ -160,12 +223,9 @@ export class ToolPermissionResolver {
 			return this.resolveToolPreset(promptAllowedTools);
 		}
 		// 2. Global prompt type defaults
-		if (
-			effectivePromptType &&
-			this.config.promptDefaults?.[effectivePromptType]?.allowedTools
-		) {
+		if (promptType && this.config.promptDefaults?.[promptType]?.allowedTools) {
 			return this.resolveToolPreset(
-				this.config.promptDefaults[effectivePromptType].allowedTools,
+				this.config.promptDefaults[promptType].allowedTools,
 			);
 		}
 		// 3. Repository-level allowed tools (verbatim — no platform-default
@@ -196,13 +256,24 @@ export class ToolPermissionResolver {
 	public buildDisallowedTools(
 		repositories: RepositoryConfig | RepositoryConfig[],
 		promptType?: PromptType,
+		sessionMode?: SessionMode,
 	): string[] {
 		const repoArray = Array.isArray(repositories)
 			? repositories
 			: [repositories];
 
+		const withModeDenies = (tools: string[]): string[] => {
+			if (sessionMode === "readonly") {
+				return [...new Set([...tools, ...READ_ONLY_DISALLOWED_TOOLS])];
+			}
+			if (sessionMode === "writable") {
+				return [...new Set([...tools, ...WRITABLE_DISALLOWED_TOOLS])];
+			}
+			return tools;
+		};
+
 		if (repoArray.length === 0) {
-			return this.config.defaultDisallowedTools || [];
+			return withModeDenies(this.config.defaultDisallowedTools || []);
 		}
 
 		const perRepoTools = repoArray.map((repo) =>
@@ -219,14 +290,15 @@ export class ToolPermissionResolver {
 			);
 		}
 
-		if (intersection.length > 0) {
+		const result = withModeDenies(intersection);
+		if (result.length > 0) {
 			const repoNames = repoArray.map((r) => r.name).join(", ");
 			this.logger.debug(
-				`Disallowed tools for [${repoNames}]: ${intersection.length} tools (intersection of ${repoArray.length} repo(s))`,
+				`Disallowed tools for [${repoNames}]: ${result.length} tools (intersection of ${repoArray.length} repo(s))`,
 			);
 		}
 
-		return intersection;
+		return result;
 	}
 
 	/**
@@ -236,13 +308,10 @@ export class ToolPermissionResolver {
 		repository: RepositoryConfig,
 		promptType?: PromptType,
 	): string[] {
-		const effectivePromptType =
-			promptType === "graphite-orchestrator" ? "orchestrator" : promptType;
-
 		// Priority order (same as allowedTools):
 		// 1. Repository-specific prompt type configuration
-		const promptConfig = effectivePromptType
-			? repository.labelPrompts?.[effectivePromptType]
+		const promptConfig = promptType
+			? repository.labelPrompts?.[promptType]
 			: undefined;
 		const promptDisallowedTools =
 			promptConfig && !Array.isArray(promptConfig)
@@ -253,10 +322,10 @@ export class ToolPermissionResolver {
 		}
 		// 2. Global prompt type defaults
 		if (
-			effectivePromptType &&
-			this.config.promptDefaults?.[effectivePromptType]?.disallowedTools
+			promptType &&
+			this.config.promptDefaults?.[promptType]?.disallowedTools
 		) {
-			return this.config.promptDefaults[effectivePromptType].disallowedTools;
+			return this.config.promptDefaults[promptType].disallowedTools;
 		}
 		// 3. Repository-level disallowed tools
 		if (repository.disallowedTools) {

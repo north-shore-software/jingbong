@@ -97,7 +97,6 @@ describe("JSON Schema export", () => {
 			expect(pd.properties).toHaveProperty("builder");
 			expect(pd.properties).toHaveProperty("scoper");
 			expect(pd.properties).toHaveProperty("orchestrator");
-			expect(pd.properties).toHaveProperty("graphite-orchestrator");
 		});
 
 		it("represents linearWorkspaces as record with string keys", () => {

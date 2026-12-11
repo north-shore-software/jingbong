@@ -125,19 +125,6 @@ const LabelPromptConfigSchema = z.union([
 ]);
 
 /**
- * Graphite label configuration (labels only, no tool restrictions).
- * Accepts either:
- * - Simple form: string[] (e.g., ["Bug", "Fix"])
- * - Complex form: { labels: string[] }
- */
-const GraphiteLabelConfigSchema = z.union([
-	z.array(z.string()),
-	z.object({
-		labels: z.array(z.string()),
-	}),
-]);
-
-/**
  * Label-based system prompt configuration
  */
 const LabelPromptsSchema = z.object({
@@ -145,8 +132,6 @@ const LabelPromptsSchema = z.object({
 	builder: LabelPromptConfigSchema.optional(),
 	scoper: LabelPromptConfigSchema.optional(),
 	orchestrator: LabelPromptConfigSchema.optional(),
-	"graphite-orchestrator": LabelPromptConfigSchema.optional(),
-	graphite: GraphiteLabelConfigSchema.optional(),
 });
 
 /**
@@ -307,7 +292,6 @@ const PromptDefaultsSchema = z.object({
 	builder: PromptTypeDefaultsSchema.optional(),
 	scoper: PromptTypeDefaultsSchema.optional(),
 	orchestrator: PromptTypeDefaultsSchema.optional(),
-	"graphite-orchestrator": PromptTypeDefaultsSchema.optional(),
 });
 
 /**

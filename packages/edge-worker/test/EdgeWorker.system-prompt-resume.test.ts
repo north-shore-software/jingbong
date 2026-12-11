@@ -128,27 +128,29 @@ describe("EdgeWorker - System Prompt Resume", () => {
 		});
 
 		// Mock AgentSessionManager
-		mockAgentSessionManager = {
-			createCyrusAgentSession: vi.fn(),
-			getSession: vi.fn().mockReturnValue({
-				id: "agent-session-123",
-				externalSessionId: "agent-session-123",
-				claudeSessionId: "claude-session-123",
+		const mockSession: any = {
+			id: "agent-session-123",
+			externalSessionId: "agent-session-123",
+			claudeSessionId: "claude-session-123",
+			issueId: "issue-123",
+			issueContext: {
+				trackerId: "linear",
 				issueId: "issue-123",
-				issueContext: {
-					trackerId: "linear",
-					issueId: "issue-123",
-					issueIdentifier: "TEST-123",
-				},
-				issue: {
-					id: "issue-123",
-					identifier: "TEST-123",
-					title: "Test Issue with Bug",
-					branchName: "test-branch",
-				},
-				workspace: { path: "/test/workspaces/TEST-123" },
-				claudeRunner: mockClaudeRunner,
-			}),
+				issueIdentifier: "TEST-123",
+			},
+			issue: {
+				id: "issue-123",
+				identifier: "TEST-123",
+				title: "Test Issue with Bug",
+				branchName: "test-branch",
+			},
+			repositories: [{ repositoryId: "test-repo", baseBranchName: "main" }],
+			workspace: { path: "/test/workspaces/TEST-123", isGitWorktree: true },
+			claudeRunner: mockClaudeRunner,
+		};
+		mockAgentSessionManager = {
+			createCyrusAgentSession: vi.fn().mockReturnValue(mockSession),
+			getSession: vi.fn().mockReturnValue(mockSession),
 			addAgentRunner: vi.fn(),
 			getAllClaudeRunners: vi.fn().mockReturnValue([]),
 			serializeState: vi.fn().mockReturnValue({ sessions: {}, entries: {} }),
@@ -156,6 +158,8 @@ describe("EdgeWorker - System Prompt Resume", () => {
 			postAnalyzingThought: vi.fn().mockResolvedValue(null),
 			createThoughtActivity: vi.fn().mockResolvedValue(undefined),
 			setActivitySink: vi.fn(),
+			getActivitySink: vi.fn().mockReturnValue(undefined),
+			waitForPendingMessages: vi.fn().mockResolvedValue(undefined),
 			on: vi.fn(), // EventEmitter method
 		};
 		vi.mocked(AgentSessionManager).mockImplementation(function () {
@@ -231,6 +235,20 @@ Issue: {{issue_identifier}}`;
 			mockRepository.linearWorkspaceId,
 			mockIssueTracker,
 		);
+		vi.spyOn(
+			(edgeWorker as any).gitService,
+			"createSessionCheckout",
+		).mockResolvedValue({
+			workspace: { path: "/test/workspaces/TEST-123", isGitWorktree: true },
+			checkout: {
+				mode: "readonly",
+				repos: { "test-repo": { baseBranch: "main", commit: "abc1234" } },
+			},
+		});
+		vi.spyOn(
+			(edgeWorker as any).gitService,
+			"removeSessionWorktree",
+		).mockResolvedValue(undefined);
 	});
 
 	afterEach(() => {
@@ -238,85 +256,46 @@ Issue: {{issue_identifier}}`;
 	});
 
 	it("should include system prompt when creating initial ClaudeRunner", async () => {
-		// Arrange
-		const createdWebhook: LinearAgentSessionCreatedWebhook = {
-			type: "Issue",
-			action: "agentSessionCreated",
-			organizationId: "test-workspace",
-			agentSession: {
-				id: "agent-session-123",
-				issue: {
-					id: "issue-123",
-					identifier: "TEST-123",
-					team: { key: "TEST" },
-				},
-			},
-		};
+		const issue = await mockLinearClient.issue("issue-123");
+		await edgeWorker.startSession({
+			sessionId: "agent-session-123",
+			sessionKey: "root1234",
+			mode: "readonly",
+			workspaceId: "test-workspace",
+			issue,
+			rootCommentId: "root1234",
+			commentId: "root1234",
+			prompt: "/label-based-prompt please fix this bug",
+			repositories: [mockRepository],
+		});
 
-		vi.mocked(isAgentSessionCreatedWebhook).mockReturnValue(true);
-
-		// Act - call the private method directly since we're testing internal behavior
-		const handleAgentSessionCreatedWebhook = (
-			edgeWorker as any
-		).handleAgentSessionCreatedWebhook.bind(edgeWorker);
-		await handleAgentSessionCreatedWebhook(createdWebhook, [mockRepository]);
-
-		// Assert
 		expect(vi.mocked(ClaudeRunner)).toHaveBeenCalled();
 		expect(capturedClaudeRunnerConfig).toBeDefined();
 		expect(capturedClaudeRunnerConfig.appendSystemPrompt).toContain(
 			"You are in debugger mode. Fix bugs systematically.",
 		);
-		// Note: LAST_MESSAGE_MARKER removed as part of three-phase execution system
 	});
 
 	it("should include system prompt when resuming ClaudeRunner (bug fixed)", async () => {
-		// Reset mocks
-		vi.mocked(isAgentSessionCreatedWebhook).mockReturnValue(false);
-		vi.mocked(isAgentSessionPromptedWebhook).mockReturnValue(true);
 		capturedClaudeRunnerConfig = null;
+		const issue = await mockLinearClient.issue("issue-123");
+		(edgeWorker as any).issueTrackers.get(
+			mockRepository.linearWorkspaceId,
+		).fetchComment = vi.fn().mockResolvedValue(null);
 
-		// Arrange
-		const promptedWebhook: LinearAgentSessionPromptedWebhook = {
-			type: "Issue",
-			action: "agentSessionPrompted",
-			organizationId: "test-workspace",
-			agentSession: {
-				id: "agent-session-123",
-				issue: {
-					id: "issue-123",
-					identifier: "TEST-123",
-					team: { key: "TEST" },
-				},
-			},
-			agentActivity: {
-				content: {
-					type: "user",
-					body: "Please fix this bug",
-				},
-			},
-		};
+		await edgeWorker.promptSession({
+			sessionId: "agent-session-123",
+			workspaceId: "test-workspace",
+			issue,
+			rootCommentId: "root1234",
+			commentId: "c-2",
+			prompt: "Please fix this bug",
+		});
 
-		// IMPORTANT: Pre-cache the repository for this issue (simulating that a session was already created)
-		// This is required for prompted webhooks which use getCachedRepository
-		const repositoryRouter = (edgeWorker as any).repositoryRouter;
-		repositoryRouter
-			.getIssueRepositoryCache()
-			.set("issue-123", [mockRepository.id]);
-
-		// Act - call the private method directly
-		const handleUserPromptedAgentActivity = (
-			edgeWorker as any
-		).handleUserPromptedAgentActivity.bind(edgeWorker);
-		await handleUserPromptedAgentActivity(promptedWebhook, [mockRepository]);
-
-		// Assert - Bug is now fixed: system prompt is included!
 		expect(vi.mocked(ClaudeRunner)).toHaveBeenCalled();
 		expect(capturedClaudeRunnerConfig).toBeDefined();
-		// System prompt should include BOTH the debugger prompt AND the marker
 		expect(capturedClaudeRunnerConfig.appendSystemPrompt).toContain(
 			"You are in debugger mode. Fix bugs systematically.",
 		);
-		// Note: LAST_MESSAGE_MARKER removed as part of three-phase execution system
 	});
 });

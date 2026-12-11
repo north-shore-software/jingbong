@@ -5,6 +5,15 @@
  */
 
 export type {
+	CommentThreadActivitySinkOptions,
+	CommentThreadOutputShaping,
+} from "./CommentThreadActivitySink.js";
+export {
+	CommentThreadActivitySink,
+	REPLY_SEPARATOR,
+	splitReplies,
+} from "./CommentThreadActivitySink.js";
+export type {
 	ActivityPostOptions,
 	ActivityPostResult,
 	ActivitySignal,

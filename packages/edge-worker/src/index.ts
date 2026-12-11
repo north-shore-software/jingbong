@@ -6,6 +6,7 @@ export type {
 	EdgeWorkerConfig,
 	OAuthCallbackHandler,
 	RepositoryConfig,
+	SessionCheckout,
 	UserAccessControlConfig,
 	UserIdentifier,
 	Workspace,
@@ -19,7 +20,10 @@ export { AskUserQuestionHandler } from "./AskUserQuestionHandler.js";
 export { DefaultSkillsDeployer } from "./DefaultSkillsDeployer.js";
 export { EdgeWorker } from "./EdgeWorker.js";
 export { EgressProxy } from "./EgressProxy.js";
-export type { CreateGitWorktreeOptions } from "./GitService.js";
+export type {
+	CreateSessionCheckoutInput,
+	CreateSessionCheckoutResult,
+} from "./GitService.js";
 export { GitService } from "./GitService.js";
 export type { SerializedGlobalRegistryState } from "./GlobalSessionRegistry.js";
 export { GlobalSessionRegistry } from "./GlobalSessionRegistry.js";
@@ -38,10 +42,17 @@ export type {
 	ActivityPostOptions,
 	ActivityPostResult,
 	ActivitySignal,
+	CommentThreadActivitySinkOptions,
+	CommentThreadOutputShaping,
 	IActivitySink,
 } from "./sinks/index.js";
-export { LinearActivitySink } from "./sinks/index.js";
-export type { PromptType } from "./ToolPermissionResolver.js";
+export {
+	CommentThreadActivitySink,
+	LinearActivitySink,
+	REPLY_SEPARATOR,
+	splitReplies,
+} from "./sinks/index.js";
+export type { PromptType, SessionMode } from "./ToolPermissionResolver.js";
 export { ToolPermissionResolver } from "./ToolPermissionResolver.js";
 export type { EdgeWorkerEvents } from "./types.js";
 // User access control

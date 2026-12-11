@@ -56,7 +56,7 @@ describe("WorkerService", () => {
 			load: () => edgeConfig,
 			getConfigPath: () => "/tmp/cyrus/config.json",
 		} as unknown as ConfigService;
-		const gitService = { createGitWorktree: vi.fn() } as unknown as GitService;
+		const gitService = {} as unknown as GitService;
 		const logger = {
 			info: vi.fn(),
 			success: vi.fn(),

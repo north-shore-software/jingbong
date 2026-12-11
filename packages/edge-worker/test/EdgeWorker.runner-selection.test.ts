@@ -2,11 +2,7 @@ import { readFile } from "node:fs/promises";
 import { LinearClient } from "@linear/sdk";
 import { ClaudeRunner } from "cyrus-claude-runner";
 import { CodexRunner } from "cyrus-codex-runner";
-import type { LinearAgentSessionCreatedWebhook, RunnerType } from "cyrus-core";
-import {
-	isAgentSessionCreatedWebhook,
-	isAgentSessionPromptedWebhook,
-} from "cyrus-core";
+import type { RunnerType } from "cyrus-core";
 import { CursorRunner } from "cyrus-cursor-runner";
 import { GeminiRunner } from "cyrus-gemini-runner";
 import { LinearEventTransport } from "cyrus-linear-event-transport";
@@ -40,8 +36,6 @@ vi.mock("cyrus-core", async (importOriginal) => {
 	const actual = (await importOriginal()) as any;
 	return {
 		...actual,
-		isAgentSessionCreatedWebhook: vi.fn(),
-		isAgentSessionPromptedWebhook: vi.fn(),
 		PersistenceManager: vi.fn().mockImplementation(function () {
 			return {
 				loadEdgeWorkerState: vi.fn().mockResolvedValue(null),
@@ -101,11 +95,79 @@ describe("EdgeWorker - Runner Selection Based on Labels", () => {
 			url: "https://linear.app/test/issue/TEST-123",
 			branchName: "test-branch",
 			state: { name: "Todo" },
-			team: { id: "team-123" },
+			team: { id: "team-123", key: "TEST", name: "Test" },
 			labels: vi.fn().mockResolvedValue({
 				nodes: labels.map((name) => ({ name })),
 			}),
 		};
+	}
+
+	function configureWorkerMocks(worker: EdgeWorker) {
+		const mockIssueTracker = {
+			fetchIssue: vi.fn().mockImplementation(async (issueId: string) => {
+				return mockLinearClient.issue(issueId);
+			}),
+			getIssueLabels: vi.fn(),
+			getClient: vi.fn().mockReturnValue({}),
+		};
+		(worker as any).issueTrackers.set(
+			mockRepository.linearWorkspaceId,
+			mockIssueTracker,
+		);
+		vi.spyOn(
+			(worker as any).gitService,
+			"createSessionCheckout",
+		).mockImplementation(async (opts: any) => ({
+			workspace: {
+				path: "/test/workspaces/TEST-123",
+				isGitWorktree: true,
+			},
+			checkout:
+				opts.mode === "readonly"
+					? {
+							mode: "readonly",
+							repos: {
+								[mockRepository.id]: {
+									repoId: mockRepository.id,
+									baseBranch: "main",
+									commit: "deadbeef",
+								},
+							},
+						}
+					: {
+							mode: "writable",
+							repos: {
+								[mockRepository.id]: {
+									repoId: mockRepository.id,
+									baseBranch: "main",
+									branch: "jingbong/TEST-123",
+								},
+							},
+						},
+		}));
+		vi.spyOn(
+			(worker as any).gitService,
+			"removeSessionWorktree",
+		).mockResolvedValue(undefined);
+	}
+
+	async function startSelectionSession(
+		worker: EdgeWorker,
+		mockIssue: any,
+		mode: "readonly" | "writable" = "writable",
+	) {
+		mockLinearClient.issue.mockResolvedValue(mockIssue);
+		await worker.startSession({
+			sessionId: "agent-session-123",
+			sessionKey: "agent-session-123",
+			mode,
+			workspaceId: "test-workspace",
+			issue: mockIssue,
+			rootCommentId: "comment-123",
+			commentId: "comment-123",
+			prompt: "@cyrus work on this",
+			repositories: [mockRepository],
+		});
 	}
 
 	beforeEach(() => {
@@ -144,6 +206,7 @@ describe("EdgeWorker - Runner Selection Based on Labels", () => {
 				.fn()
 				.mockResolvedValue({ sessionId: "claude-session-123" }),
 			stop: vi.fn(),
+			isRunning: vi.fn().mockReturnValue(false),
 			isStreaming: vi.fn().mockReturnValue(false),
 			addStreamMessage: vi.fn(),
 			updatePromptVersions: vi.fn(),
@@ -162,6 +225,7 @@ describe("EdgeWorker - Runner Selection Based on Labels", () => {
 				.fn()
 				.mockResolvedValue({ sessionId: "gemini-session-123" }),
 			stop: vi.fn(),
+			isRunning: vi.fn().mockReturnValue(false),
 			isStreaming: vi.fn().mockReturnValue(false),
 			addStreamMessage: vi.fn(),
 			updatePromptVersions: vi.fn(),
@@ -180,6 +244,7 @@ describe("EdgeWorker - Runner Selection Based on Labels", () => {
 				.fn()
 				.mockResolvedValue({ sessionId: "codex-session-123" }),
 			stop: vi.fn(),
+			isRunning: vi.fn().mockReturnValue(false),
 			isStreaming: vi.fn().mockReturnValue(false),
 			addStreamMessage: vi.fn(),
 			updatePromptVersions: vi.fn(),
@@ -198,6 +263,7 @@ describe("EdgeWorker - Runner Selection Based on Labels", () => {
 				.fn()
 				.mockResolvedValue({ sessionId: "cursor-session-123" }),
 			stop: vi.fn(),
+			isRunning: vi.fn().mockReturnValue(false),
 			isStreaming: vi.fn().mockReturnValue(false),
 			addStreamMessage: vi.fn(),
 			updatePromptVersions: vi.fn(),
@@ -216,6 +282,7 @@ describe("EdgeWorker - Runner Selection Based on Labels", () => {
 				.fn()
 				.mockResolvedValue({ sessionId: "opencode-session-123" }),
 			stop: vi.fn(),
+			isRunning: vi.fn().mockReturnValue(false),
 			isStreaming: vi.fn().mockReturnValue(false),
 			addStreamMessage: vi.fn(),
 			updatePromptVersions: vi.fn(),
@@ -228,18 +295,28 @@ describe("EdgeWorker - Runner Selection Based on Labels", () => {
 
 		// Mock AgentSessionManager
 		mockAgentSessionManager = {
-			createCyrusAgentSession: vi.fn(),
+			createCyrusAgentSession: vi
+				.fn()
+				.mockImplementation((id, issueId, issue, workspace) => ({
+					id,
+					issueId,
+					issue,
+					workspace,
+				})),
 			getSession: vi.fn().mockReturnValue({
 				issueId: "issue-123",
 				workspace: { path: "/test/workspaces/TEST-123" },
 			}),
 			addAgentRunner: vi.fn(),
+			getAgentRunner: vi.fn().mockReturnValue(null),
 			getAllAgentRunners: vi.fn().mockReturnValue([]),
 			serializeState: vi.fn().mockReturnValue({ sessions: {}, entries: {} }),
 			restoreState: vi.fn(),
 			postAnalyzingThought: vi.fn().mockResolvedValue(null),
 			createThoughtActivity: vi.fn().mockResolvedValue(undefined),
 			setActivitySink: vi.fn(),
+			getActivitySink: vi.fn().mockReturnValue(undefined),
+			waitForPendingMessages: vi.fn().mockResolvedValue(undefined),
 			on: vi.fn(), // EventEmitter method
 		};
 		vi.mocked(AgentSessionManager).mockImplementation(function () {
@@ -266,10 +343,6 @@ describe("EdgeWorker - Runner Selection Based on Labels", () => {
 			};
 		} as any);
 
-		// Mock type guards
-		vi.mocked(isAgentSessionCreatedWebhook).mockReturnValue(true);
-		vi.mocked(isAgentSessionPromptedWebhook).mockReturnValue(false);
-
 		// Mock readFile
 		vi.mocked(readFile).mockImplementation(async () => {
 			return `<version-tag value="default-v1.0.0" />
@@ -295,19 +368,7 @@ Issue: {{issue_identifier}}`;
 		};
 
 		edgeWorker = new EdgeWorker(mockConfig);
-
-		// Inject mock issue tracker
-		const mockIssueTracker = {
-			fetchIssue: vi.fn().mockImplementation(async (issueId: string) => {
-				return mockLinearClient.issue(issueId);
-			}),
-			getIssueLabels: vi.fn(),
-			getClient: vi.fn().mockReturnValue({}),
-		};
-		(edgeWorker as any).issueTrackers.set(
-			mockRepository.linearWorkspaceId,
-			mockIssueTracker,
-		);
+		configureWorkerMocks(edgeWorker);
 	});
 
 	afterEach(() => {
@@ -316,62 +377,18 @@ Issue: {{issue_identifier}}`;
 
 	describe("Gemini Runner Selection", () => {
 		it("should select Gemini runner when 'gemini' label is present", async () => {
-			// Arrange
 			const mockIssue = createMockIssueWithLabels(["gemini"]);
-			mockLinearClient.issue.mockResolvedValue(mockIssue);
+			await startSelectionSession(edgeWorker, mockIssue);
 
-			const webhook: LinearAgentSessionCreatedWebhook = {
-				type: "Issue",
-				action: "agentSessionCreated",
-				organizationId: "test-workspace",
-				agentSession: {
-					id: "agent-session-123",
-					issue: {
-						id: "issue-123",
-						identifier: "TEST-123",
-						team: { key: "TEST" },
-					},
-					comment: { body: "@cyrus work on this" },
-				},
-			};
-
-			// Act
-			await (edgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
-
-			// Assert
 			expect(capturedRunnerType).toBe("gemini");
 			expect(GeminiRunner).toHaveBeenCalled();
 			expect(ClaudeRunner).not.toHaveBeenCalled();
 		});
 
 		it("should select Gemini runner with gemini-2.5-pro model when 'gemini-2.5-pro' label is present", async () => {
-			// Arrange
 			const mockIssue = createMockIssueWithLabels(["gemini-2.5-pro"]);
-			mockLinearClient.issue.mockResolvedValue(mockIssue);
+			await startSelectionSession(edgeWorker, mockIssue);
 
-			const webhook: LinearAgentSessionCreatedWebhook = {
-				type: "Issue",
-				action: "agentSessionCreated",
-				organizationId: "test-workspace",
-				agentSession: {
-					id: "agent-session-123",
-					issue: {
-						id: "issue-123",
-						identifier: "TEST-123",
-						team: { key: "TEST" },
-					},
-					comment: { body: "@cyrus work on this" },
-				},
-			};
-
-			// Act
-			await (edgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
-
-			// Assert
 			expect(capturedRunnerType).toBe("gemini");
 			expect(GeminiRunner).toHaveBeenCalled();
 			expect(ClaudeRunner).not.toHaveBeenCalled();
@@ -379,61 +396,17 @@ Issue: {{issue_identifier}}`;
 		});
 
 		it("should select Gemini runner when 'gemini-2.5-flash' label is present", async () => {
-			// Arrange
 			const mockIssue = createMockIssueWithLabels(["gemini-2.5-flash"]);
-			mockLinearClient.issue.mockResolvedValue(mockIssue);
+			await startSelectionSession(edgeWorker, mockIssue);
 
-			const webhook: LinearAgentSessionCreatedWebhook = {
-				type: "Issue",
-				action: "agentSessionCreated",
-				organizationId: "test-workspace",
-				agentSession: {
-					id: "agent-session-123",
-					issue: {
-						id: "issue-123",
-						identifier: "TEST-123",
-						team: { key: "TEST" },
-					},
-					comment: { body: "@cyrus work on this" },
-				},
-			};
-
-			// Act
-			await (edgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
-
-			// Assert
 			expect(capturedRunnerType).toBe("gemini");
 			expect(GeminiRunner).toHaveBeenCalled();
 		});
 
 		it("should select Gemini runner when 'gemini-3-pro' label is present", async () => {
-			// Arrange
 			const mockIssue = createMockIssueWithLabels(["gemini-3-pro"]);
-			mockLinearClient.issue.mockResolvedValue(mockIssue);
+			await startSelectionSession(edgeWorker, mockIssue);
 
-			const webhook: LinearAgentSessionCreatedWebhook = {
-				type: "Issue",
-				action: "agentSessionCreated",
-				organizationId: "test-workspace",
-				agentSession: {
-					id: "agent-session-123",
-					issue: {
-						id: "issue-123",
-						identifier: "TEST-123",
-						team: { key: "TEST" },
-					},
-					comment: { body: "@cyrus work on this" },
-				},
-			};
-
-			// Act
-			await (edgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
-
-			// Assert
 			expect(capturedRunnerType).toBe("gemini");
 			expect(GeminiRunner).toHaveBeenCalled();
 			expect(capturedRunnerConfig.model).toBe("gemini-3-pro-preview");
@@ -443,26 +416,7 @@ Issue: {{issue_identifier}}`;
 	describe("Codex Runner Selection", () => {
 		it("should select Codex runner when 'codex' label is present", async () => {
 			const mockIssue = createMockIssueWithLabels(["codex"]);
-			mockLinearClient.issue.mockResolvedValue(mockIssue);
-
-			const webhook: LinearAgentSessionCreatedWebhook = {
-				type: "Issue",
-				action: "agentSessionCreated",
-				organizationId: "test-workspace",
-				agentSession: {
-					id: "agent-session-123",
-					issue: {
-						id: "issue-123",
-						identifier: "TEST-123",
-						team: { key: "TEST" },
-					},
-					comment: { body: "@cyrus work on this" },
-				},
-			};
-
-			await (edgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
+			await startSelectionSession(edgeWorker, mockIssue);
 
 			expect(capturedRunnerType).toBe("codex");
 			expect(CodexRunner).toHaveBeenCalled();
@@ -471,26 +425,7 @@ Issue: {{issue_identifier}}`;
 
 		it("should select Codex runner with gpt-5-codex model when 'gpt-5-codex' label is present", async () => {
 			const mockIssue = createMockIssueWithLabels(["gpt-5-codex"]);
-			mockLinearClient.issue.mockResolvedValue(mockIssue);
-
-			const webhook: LinearAgentSessionCreatedWebhook = {
-				type: "Issue",
-				action: "agentSessionCreated",
-				organizationId: "test-workspace",
-				agentSession: {
-					id: "agent-session-123",
-					issue: {
-						id: "issue-123",
-						identifier: "TEST-123",
-						team: { key: "TEST" },
-					},
-					comment: { body: "@cyrus work on this" },
-				},
-			};
-
-			await (edgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
+			await startSelectionSession(edgeWorker, mockIssue);
 
 			expect(capturedRunnerType).toBe("codex");
 			expect(CodexRunner).toHaveBeenCalled();
@@ -499,26 +434,7 @@ Issue: {{issue_identifier}}`;
 
 		it("should select Codex runner with gpt-5.2-codex model when both agent and model labels are present", async () => {
 			const mockIssue = createMockIssueWithLabels(["codex", "gpt-5.2-codex"]);
-			mockLinearClient.issue.mockResolvedValue(mockIssue);
-
-			const webhook: LinearAgentSessionCreatedWebhook = {
-				type: "Issue",
-				action: "agentSessionCreated",
-				organizationId: "test-workspace",
-				agentSession: {
-					id: "agent-session-123",
-					issue: {
-						id: "issue-123",
-						identifier: "TEST-123",
-						team: { key: "TEST" },
-					},
-					comment: { body: "@cyrus work on this" },
-				},
-			};
-
-			await (edgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
+			await startSelectionSession(edgeWorker, mockIssue);
 
 			expect(capturedRunnerType).toBe("codex");
 			expect(CodexRunner).toHaveBeenCalled();
@@ -527,26 +443,7 @@ Issue: {{issue_identifier}}`;
 
 		it("should select Codex runner with gpt-5.5 model when 'gpt-5.5' label is present", async () => {
 			const mockIssue = createMockIssueWithLabels(["gpt-5.5"]);
-			mockLinearClient.issue.mockResolvedValue(mockIssue);
-
-			const webhook: LinearAgentSessionCreatedWebhook = {
-				type: "Issue",
-				action: "agentSessionCreated",
-				organizationId: "test-workspace",
-				agentSession: {
-					id: "agent-session-123",
-					issue: {
-						id: "issue-123",
-						identifier: "TEST-123",
-						team: { key: "TEST" },
-					},
-					comment: { body: "@cyrus work on this" },
-				},
-			};
-
-			await (edgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
+			await startSelectionSession(edgeWorker, mockIssue);
 
 			expect(capturedRunnerType).toBe("codex");
 			expect(CodexRunner).toHaveBeenCalled();
@@ -557,26 +454,7 @@ Issue: {{issue_identifier}}`;
 	describe("Cursor Runner Selection", () => {
 		it("should select Cursor runner when 'cursor' label is present", async () => {
 			const mockIssue = createMockIssueWithLabels(["cursor"]);
-			mockLinearClient.issue.mockResolvedValue(mockIssue);
-
-			const webhook: LinearAgentSessionCreatedWebhook = {
-				type: "Issue",
-				action: "agentSessionCreated",
-				organizationId: "test-workspace",
-				agentSession: {
-					id: "agent-session-123",
-					issue: {
-						id: "issue-123",
-						identifier: "TEST-123",
-						team: { key: "TEST" },
-					},
-					comment: { body: "@cyrus work on this" },
-				},
-			};
-
-			await (edgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
+			await startSelectionSession(edgeWorker, mockIssue);
 
 			expect(capturedRunnerType).toBe("cursor");
 			expect(CursorRunner).toHaveBeenCalled();
@@ -586,26 +464,7 @@ Issue: {{issue_identifier}}`;
 	describe("OpenCode Runner Selection", () => {
 		it("should select OpenCode runner when 'opencode' label is present", async () => {
 			const mockIssue = createMockIssueWithLabels(["opencode"]);
-			mockLinearClient.issue.mockResolvedValue(mockIssue);
-
-			const webhook: LinearAgentSessionCreatedWebhook = {
-				type: "Issue",
-				action: "agentSessionCreated",
-				organizationId: "test-workspace",
-				agentSession: {
-					id: "agent-session-123",
-					issue: {
-						id: "issue-123",
-						identifier: "TEST-123",
-						team: { key: "TEST" },
-					},
-					comment: { body: "@cyrus work on this" },
-				},
-			};
-
-			await (edgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
+			await startSelectionSession(edgeWorker, mockIssue);
 
 			expect(capturedRunnerType).toBe("opencode");
 			expect(OpenCodeRunner).toHaveBeenCalled();
@@ -620,26 +479,7 @@ Issue: {{issue_identifier}}`;
 
 		it("should select OpenCode runner and provider-qualified model from 'opencode/provider/model' label", async () => {
 			const mockIssue = createMockIssueWithLabels(["opencode/openai/gpt-5.5"]);
-			mockLinearClient.issue.mockResolvedValue(mockIssue);
-
-			const webhook: LinearAgentSessionCreatedWebhook = {
-				type: "Issue",
-				action: "agentSessionCreated",
-				organizationId: "test-workspace",
-				agentSession: {
-					id: "agent-session-123",
-					issue: {
-						id: "issue-123",
-						identifier: "TEST-123",
-						team: { key: "TEST" },
-					},
-					comment: { body: "@cyrus work on this" },
-				},
-			};
-
-			await (edgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
+			await startSelectionSession(edgeWorker, mockIssue);
 
 			expect(capturedRunnerType).toBe("opencode");
 			expect(OpenCodeRunner).toHaveBeenCalled();
@@ -654,40 +494,10 @@ Issue: {{issue_identifier}}`;
 				opencodeDefaultFallbackModel: "anthropic/claude-haiku-4.5",
 			};
 			const opencodeEdgeWorker = new EdgeWorker(opencodeConfig);
-			const mockIssueTracker = {
-				fetchIssue: vi.fn().mockImplementation(async (issueId: string) => {
-					return mockLinearClient.issue(issueId);
-				}),
-				getIssueLabels: vi.fn(),
-				getClient: vi.fn().mockReturnValue({}),
-			};
-			(opencodeEdgeWorker as any).issueTrackers.set(
-				mockRepository.linearWorkspaceId,
-				mockIssueTracker,
-			);
+			configureWorkerMocks(opencodeEdgeWorker);
 
 			const mockIssue = createMockIssueWithLabels(["opencode"]);
-			mockLinearClient.issue.mockResolvedValue(mockIssue);
-
-			const webhook: LinearAgentSessionCreatedWebhook = {
-				type: "Issue",
-				action: "agentSessionCreated",
-				organizationId: "test-workspace",
-				agentSession: {
-					id: "agent-session-123",
-					issue: {
-						id: "issue-123",
-						identifier: "TEST-123",
-						team: { key: "TEST" },
-					},
-					comment: { body: "@cyrus work on this" },
-				},
-			};
-
-			await (opencodeEdgeWorker as any).handleAgentSessionCreatedWebhook(
-				webhook,
-				[mockRepository],
-			);
+			await startSelectionSession(opencodeEdgeWorker, mockIssue);
 
 			expect(capturedRunnerType).toBe("opencode");
 			expect(capturedRunnerConfig.model).toBe("anthropic/claude-sonnet-4.5");
@@ -703,26 +513,7 @@ Issue: {{issue_identifier}}`;
 				["bug"],
 				"Work item\\n\\n[agent=codex]",
 			);
-			mockLinearClient.issue.mockResolvedValue(mockIssue);
-
-			const webhook: LinearAgentSessionCreatedWebhook = {
-				type: "Issue",
-				action: "agentSessionCreated",
-				organizationId: "test-workspace",
-				agentSession: {
-					id: "agent-session-123",
-					issue: {
-						id: "issue-123",
-						identifier: "TEST-123",
-						team: { key: "TEST" },
-					},
-					comment: { body: "@cyrus work on this" },
-				},
-			};
-
-			await (edgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
+			await startSelectionSession(edgeWorker, mockIssue);
 
 			expect(capturedRunnerType).toBe("codex");
 			expect(CodexRunner).toHaveBeenCalled();
@@ -733,26 +524,7 @@ Issue: {{issue_identifier}}`;
 				["bug"],
 				"Work item\\n\\n[agent=cursor]",
 			);
-			mockLinearClient.issue.mockResolvedValue(mockIssue);
-
-			const webhook: LinearAgentSessionCreatedWebhook = {
-				type: "Issue",
-				action: "agentSessionCreated",
-				organizationId: "test-workspace",
-				agentSession: {
-					id: "agent-session-123",
-					issue: {
-						id: "issue-123",
-						identifier: "TEST-123",
-						team: { key: "TEST" },
-					},
-					comment: { body: "@cyrus work on this" },
-				},
-			};
-
-			await (edgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
+			await startSelectionSession(edgeWorker, mockIssue);
 
 			expect(capturedRunnerType).toBe("cursor");
 			expect(CursorRunner).toHaveBeenCalled();
@@ -763,26 +535,7 @@ Issue: {{issue_identifier}}`;
 				["bug"],
 				"Work item\\n\\n[agent=opencode]",
 			);
-			mockLinearClient.issue.mockResolvedValue(mockIssue);
-
-			const webhook: LinearAgentSessionCreatedWebhook = {
-				type: "Issue",
-				action: "agentSessionCreated",
-				organizationId: "test-workspace",
-				agentSession: {
-					id: "agent-session-123",
-					issue: {
-						id: "issue-123",
-						identifier: "TEST-123",
-						team: { key: "TEST" },
-					},
-					comment: { body: "@cyrus work on this" },
-				},
-			};
-
-			await (edgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
+			await startSelectionSession(edgeWorker, mockIssue);
 
 			expect(capturedRunnerType).toBe("opencode");
 			expect(OpenCodeRunner).toHaveBeenCalled();
@@ -798,26 +551,7 @@ Issue: {{issue_identifier}}`;
 				["claude", "sonnet"],
 				"Work item\\n\\n[agent=opencode]",
 			);
-			mockLinearClient.issue.mockResolvedValue(mockIssue);
-
-			const webhook: LinearAgentSessionCreatedWebhook = {
-				type: "Issue",
-				action: "agentSessionCreated",
-				organizationId: "test-workspace",
-				agentSession: {
-					id: "agent-session-123",
-					issue: {
-						id: "issue-123",
-						identifier: "TEST-123",
-						team: { key: "TEST" },
-					},
-					comment: { body: "@cyrus work on this" },
-				},
-			};
-
-			await (edgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
+			await startSelectionSession(edgeWorker, mockIssue);
 
 			expect(capturedRunnerType).toBe("opencode");
 			expect(OpenCodeRunner).toHaveBeenCalled();
@@ -830,26 +564,7 @@ Issue: {{issue_identifier}}`;
 				["bug"],
 				"Work item\\n\\n[model=gpt-5.2-codex]",
 			);
-			mockLinearClient.issue.mockResolvedValue(mockIssue);
-
-			const webhook: LinearAgentSessionCreatedWebhook = {
-				type: "Issue",
-				action: "agentSessionCreated",
-				organizationId: "test-workspace",
-				agentSession: {
-					id: "agent-session-123",
-					issue: {
-						id: "issue-123",
-						identifier: "TEST-123",
-						team: { key: "TEST" },
-					},
-					comment: { body: "@cyrus work on this" },
-				},
-			};
-
-			await (edgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
+			await startSelectionSession(edgeWorker, mockIssue);
 
 			expect(capturedRunnerType).toBe("codex");
 			expect(CodexRunner).toHaveBeenCalled();
@@ -861,26 +576,7 @@ Issue: {{issue_identifier}}`;
 				["claude", "sonnet"],
 				"Work item\\n\\n[agent=gemini]\\n[model=gemini-2.5-flash]",
 			);
-			mockLinearClient.issue.mockResolvedValue(mockIssue);
-
-			const webhook: LinearAgentSessionCreatedWebhook = {
-				type: "Issue",
-				action: "agentSessionCreated",
-				organizationId: "test-workspace",
-				agentSession: {
-					id: "agent-session-123",
-					issue: {
-						id: "issue-123",
-						identifier: "TEST-123",
-						team: { key: "TEST" },
-					},
-					comment: { body: "@cyrus work on this" },
-				},
-			};
-
-			await (edgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
+			await startSelectionSession(edgeWorker, mockIssue);
 
 			expect(capturedRunnerType).toBe("gemini");
 			expect(GeminiRunner).toHaveBeenCalled();
@@ -890,93 +586,27 @@ Issue: {{issue_identifier}}`;
 
 	describe("Claude Runner Selection", () => {
 		it("should select Claude runner when 'claude' label is present", async () => {
-			// Arrange
 			const mockIssue = createMockIssueWithLabels(["claude"]);
-			mockLinearClient.issue.mockResolvedValue(mockIssue);
+			await startSelectionSession(edgeWorker, mockIssue);
 
-			const webhook: LinearAgentSessionCreatedWebhook = {
-				type: "Issue",
-				action: "agentSessionCreated",
-				organizationId: "test-workspace",
-				agentSession: {
-					id: "agent-session-123",
-					issue: {
-						id: "issue-123",
-						identifier: "TEST-123",
-						team: { key: "TEST" },
-					},
-					comment: { body: "@cyrus work on this" },
-				},
-			};
-
-			// Act
-			await (edgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
-
-			// Assert
 			expect(capturedRunnerType).toBe("claude");
 			expect(ClaudeRunner).toHaveBeenCalled();
 			expect(GeminiRunner).not.toHaveBeenCalled();
 		});
 
 		it("should select Claude runner when 'sonnet' label is present", async () => {
-			// Arrange
 			const mockIssue = createMockIssueWithLabels(["sonnet"]);
-			mockLinearClient.issue.mockResolvedValue(mockIssue);
+			await startSelectionSession(edgeWorker, mockIssue);
 
-			const webhook: LinearAgentSessionCreatedWebhook = {
-				type: "Issue",
-				action: "agentSessionCreated",
-				organizationId: "test-workspace",
-				agentSession: {
-					id: "agent-session-123",
-					issue: {
-						id: "issue-123",
-						identifier: "TEST-123",
-						team: { key: "TEST" },
-					},
-					comment: { body: "@cyrus work on this" },
-				},
-			};
-
-			// Act
-			await (edgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
-
-			// Assert
 			expect(capturedRunnerType).toBe("claude");
 			expect(ClaudeRunner).toHaveBeenCalled();
 			expect(GeminiRunner).not.toHaveBeenCalled();
 		});
 
 		it("should select Claude runner when 'opus' label is present", async () => {
-			// Arrange
 			const mockIssue = createMockIssueWithLabels(["opus"]);
-			mockLinearClient.issue.mockResolvedValue(mockIssue);
+			await startSelectionSession(edgeWorker, mockIssue);
 
-			const webhook: LinearAgentSessionCreatedWebhook = {
-				type: "Issue",
-				action: "agentSessionCreated",
-				organizationId: "test-workspace",
-				agentSession: {
-					id: "agent-session-123",
-					issue: {
-						id: "issue-123",
-						identifier: "TEST-123",
-						team: { key: "TEST" },
-					},
-					comment: { body: "@cyrus work on this" },
-				},
-			};
-
-			// Act
-			await (edgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
-
-			// Assert
 			expect(capturedRunnerType).toBe("claude");
 			expect(ClaudeRunner).toHaveBeenCalled();
 			expect(GeminiRunner).not.toHaveBeenCalled();
@@ -986,209 +616,66 @@ Issue: {{issue_identifier}}`;
 
 	describe("Default Runner Selection", () => {
 		it("should default to Claude runner when no runner-related labels are present", async () => {
-			// Arrange
 			const mockIssue = createMockIssueWithLabels(["bug", "feature"]);
-			mockLinearClient.issue.mockResolvedValue(mockIssue);
+			await startSelectionSession(edgeWorker, mockIssue);
 
-			const webhook: LinearAgentSessionCreatedWebhook = {
-				type: "Issue",
-				action: "agentSessionCreated",
-				organizationId: "test-workspace",
-				agentSession: {
-					id: "agent-session-123",
-					issue: {
-						id: "issue-123",
-						identifier: "TEST-123",
-						team: { key: "TEST" },
-					},
-					comment: { body: "@cyrus work on this" },
-				},
-			};
-
-			// Act
-			await (edgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
-
-			// Assert
 			expect(capturedRunnerType).toBe("claude");
 			expect(ClaudeRunner).toHaveBeenCalled();
 			expect(GeminiRunner).not.toHaveBeenCalled();
 		});
 
 		it("should default to Claude runner when issue has no labels", async () => {
-			// Arrange
 			const mockIssue = createMockIssueWithLabels([]);
-			mockLinearClient.issue.mockResolvedValue(mockIssue);
+			await startSelectionSession(edgeWorker, mockIssue);
 
-			const webhook: LinearAgentSessionCreatedWebhook = {
-				type: "Issue",
-				action: "agentSessionCreated",
-				organizationId: "test-workspace",
-				agentSession: {
-					id: "agent-session-123",
-					issue: {
-						id: "issue-123",
-						identifier: "TEST-123",
-						team: { key: "TEST" },
-					},
-					comment: { body: "@cyrus work on this" },
-				},
-			};
-
-			// Act
-			await (edgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
-
-			// Assert
 			expect(capturedRunnerType).toBe("claude");
 			expect(ClaudeRunner).toHaveBeenCalled();
 			expect(GeminiRunner).not.toHaveBeenCalled();
 		});
 
 		it("should respect defaultRunner config when set to codex and no labels present", async () => {
-			// Arrange - create EdgeWorker with defaultRunner config
 			const codexConfig: EdgeWorkerConfig = {
 				...mockConfig,
 				defaultRunner: "codex",
 			};
 			const codexEdgeWorker = new EdgeWorker(codexConfig);
-			// Inject mock issue tracker
-			const mockIssueTracker = {
-				fetchIssue: vi.fn().mockImplementation(async (issueId: string) => {
-					return mockLinearClient.issue(issueId);
-				}),
-				getIssueLabels: vi.fn(),
-				getClient: vi.fn().mockReturnValue({}),
-			};
-			(codexEdgeWorker as any).issueTrackers.set(
-				mockRepository.linearWorkspaceId,
-				mockIssueTracker,
-			);
+			configureWorkerMocks(codexEdgeWorker);
 
 			const mockIssue = createMockIssueWithLabels([]);
-			mockLinearClient.issue.mockResolvedValue(mockIssue);
+			await startSelectionSession(codexEdgeWorker, mockIssue);
 
-			const webhook: LinearAgentSessionCreatedWebhook = {
-				type: "Issue",
-				action: "agentSessionCreated",
-				organizationId: "test-workspace",
-				agentSession: {
-					id: "agent-session-123",
-					issue: {
-						id: "issue-123",
-						identifier: "TEST-123",
-						team: { key: "TEST" },
-					},
-					comment: { body: "@cyrus work on this" },
-				},
-			};
-
-			// Act
-			await (codexEdgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
-
-			// Assert
 			expect(capturedRunnerType).toBe("codex");
 			expect(CodexRunner).toHaveBeenCalled();
 			expect(ClaudeRunner).not.toHaveBeenCalled();
 		});
 
 		it("should respect defaultRunner config when set to gemini and no labels present", async () => {
-			// Arrange - create EdgeWorker with defaultRunner config
 			const geminiConfig: EdgeWorkerConfig = {
 				...mockConfig,
 				defaultRunner: "gemini",
 			};
 			const geminiEdgeWorker = new EdgeWorker(geminiConfig);
-			// Inject mock issue tracker
-			const mockIssueTracker = {
-				fetchIssue: vi.fn().mockImplementation(async (issueId: string) => {
-					return mockLinearClient.issue(issueId);
-				}),
-				getIssueLabels: vi.fn(),
-				getClient: vi.fn().mockReturnValue({}),
-			};
-			(geminiEdgeWorker as any).issueTrackers.set(
-				mockRepository.linearWorkspaceId,
-				mockIssueTracker,
-			);
+			configureWorkerMocks(geminiEdgeWorker);
 
 			const mockIssue = createMockIssueWithLabels([]);
-			mockLinearClient.issue.mockResolvedValue(mockIssue);
+			await startSelectionSession(geminiEdgeWorker, mockIssue);
 
-			const webhook: LinearAgentSessionCreatedWebhook = {
-				type: "Issue",
-				action: "agentSessionCreated",
-				organizationId: "test-workspace",
-				agentSession: {
-					id: "agent-session-123",
-					issue: {
-						id: "issue-123",
-						identifier: "TEST-123",
-						team: { key: "TEST" },
-					},
-					comment: { body: "@cyrus work on this" },
-				},
-			};
-
-			// Act
-			await (geminiEdgeWorker as any).handleAgentSessionCreatedWebhook(
-				webhook,
-				[mockRepository],
-			);
-
-			// Assert
 			expect(capturedRunnerType).toBe("gemini");
 			expect(GeminiRunner).toHaveBeenCalled();
 			expect(ClaudeRunner).not.toHaveBeenCalled();
 		});
 
 		it("should let explicit labels override defaultRunner config", async () => {
-			// Arrange - defaultRunner is codex, but label says claude
 			const codexConfig: EdgeWorkerConfig = {
 				...mockConfig,
 				defaultRunner: "codex",
 			};
 			const codexEdgeWorker = new EdgeWorker(codexConfig);
-			const mockIssueTracker = {
-				fetchIssue: vi.fn().mockImplementation(async (issueId: string) => {
-					return mockLinearClient.issue(issueId);
-				}),
-				getIssueLabels: vi.fn(),
-				getClient: vi.fn().mockReturnValue({}),
-			};
-			(codexEdgeWorker as any).issueTrackers.set(
-				mockRepository.linearWorkspaceId,
-				mockIssueTracker,
-			);
+			configureWorkerMocks(codexEdgeWorker);
 
 			const mockIssue = createMockIssueWithLabels(["claude"]);
-			mockLinearClient.issue.mockResolvedValue(mockIssue);
+			await startSelectionSession(codexEdgeWorker, mockIssue);
 
-			const webhook: LinearAgentSessionCreatedWebhook = {
-				type: "Issue",
-				action: "agentSessionCreated",
-				organizationId: "test-workspace",
-				agentSession: {
-					id: "agent-session-123",
-					issue: {
-						id: "issue-123",
-						identifier: "TEST-123",
-						team: { key: "TEST" },
-					},
-					comment: { body: "@cyrus work on this" },
-				},
-			};
-
-			// Act
-			await (codexEdgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
-
-			// Assert - label should override defaultRunner
 			expect(capturedRunnerType).toBe("claude");
 			expect(ClaudeRunner).toHaveBeenCalled();
 			expect(CodexRunner).not.toHaveBeenCalled();
@@ -1197,61 +684,17 @@ Issue: {{issue_identifier}}`;
 
 	describe("Case Insensitivity", () => {
 		it("should select Gemini runner with mixed-case 'Gemini' label", async () => {
-			// Arrange
 			const mockIssue = createMockIssueWithLabels(["Gemini"]);
-			mockLinearClient.issue.mockResolvedValue(mockIssue);
+			await startSelectionSession(edgeWorker, mockIssue);
 
-			const webhook: LinearAgentSessionCreatedWebhook = {
-				type: "Issue",
-				action: "agentSessionCreated",
-				organizationId: "test-workspace",
-				agentSession: {
-					id: "agent-session-123",
-					issue: {
-						id: "issue-123",
-						identifier: "TEST-123",
-						team: { key: "TEST" },
-					},
-					comment: { body: "@cyrus work on this" },
-				},
-			};
-
-			// Act
-			await (edgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
-
-			// Assert
 			expect(capturedRunnerType).toBe("gemini");
 			expect(GeminiRunner).toHaveBeenCalled();
 		});
 
 		it("should select Claude runner with uppercase 'CLAUDE' label", async () => {
-			// Arrange
 			const mockIssue = createMockIssueWithLabels(["CLAUDE"]);
-			mockLinearClient.issue.mockResolvedValue(mockIssue);
+			await startSelectionSession(edgeWorker, mockIssue);
 
-			const webhook: LinearAgentSessionCreatedWebhook = {
-				type: "Issue",
-				action: "agentSessionCreated",
-				organizationId: "test-workspace",
-				agentSession: {
-					id: "agent-session-123",
-					issue: {
-						id: "issue-123",
-						identifier: "TEST-123",
-						team: { key: "TEST" },
-					},
-					comment: { body: "@cyrus work on this" },
-				},
-			};
-
-			// Act
-			await (edgeWorker as any).handleAgentSessionCreatedWebhook(webhook, [
-				mockRepository,
-			]);
-
-			// Assert
 			expect(capturedRunnerType).toBe("claude");
 			expect(ClaudeRunner).toHaveBeenCalled();
 		});
@@ -1259,56 +702,38 @@ Issue: {{issue_identifier}}`;
 
 	describe("Session Continuation Model Override Validation", () => {
 		it("should detect and warn about cross-runner model override (opus on gemini session)", () => {
-			// Arrange
-			const labels = ["opus"]; // Claude model label
-
-			// Act
+			const labels = ["opus"];
 			const runnerSelection = (
 				edgeWorker as any
 			).runnerSelectionService.determineRunnerSelection(labels);
 
-			// Assert
 			expect(runnerSelection.runnerType).toBe("claude");
 			expect(runnerSelection.modelOverride).toBe("opus");
-
-			// The validation logic in resumeAgentSession will detect this mismatch
-			// and prevent applying "opus" to a Gemini session
 		});
 
 		it("should allow same-runner model override (gemini-3-pro on gemini session)", () => {
-			// Arrange
 			const labels = ["gemini-3-pro"];
-
-			// Act
 			const runnerSelection = (
 				edgeWorker as any
 			).runnerSelectionService.determineRunnerSelection(labels);
 
-			// Assert
 			expect(runnerSelection.runnerType).toBe("gemini");
 			expect(runnerSelection.modelOverride).toBe("gemini-3-pro-preview");
-
-			// The validation logic will allow this since both label and session use gemini
 		});
 
 		it("should correctly identify runner type mismatch between label and session", () => {
-			// This test verifies the logic that would run in resumeAgentSession
-			const labels = ["sonnet"]; // Claude label
+			const labels = ["sonnet"];
 			const runnerSelection = (
 				edgeWorker as any
 			).runnerSelectionService.determineRunnerSelection(labels);
 
-			// If continuing a Gemini session (hasGeminiSession=true, hasClaudeSession=false)
-			const useClaudeRunner = false; // Would be determined by session IDs
+			const useClaudeRunner = false;
 			const actualRunnerType = useClaudeRunner ? "claude" : "gemini";
 			const labelRunnerType = runnerSelection.runnerType;
 
-			// Verify mismatch detection
 			expect(labelRunnerType).toBe("claude");
 			expect(actualRunnerType).toBe("gemini");
 			expect(labelRunnerType).not.toBe(actualRunnerType);
-
-			// This mismatch would trigger the warning in resumeAgentSession
 		});
 
 		it("should preserve explicit agent and ignore conflicting model", () => {

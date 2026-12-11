@@ -67,6 +67,10 @@ export interface SerializableEdgeWorkerState {
 	// Issue to repository mapping (for caching user repository selections)
 	// v4.1: string[] (multi-repo). Migration: old Record<string, string> auto-converts.
 	issueRepositoryCache?: Record<string, string[]>;
+	// Linear comment thread rootCommentId -> sessionId mapping
+	commentThreadToSession?: Record<string, string>;
+	// GitHub PR "owner/repo#prNumber" (lowercased) -> sessionId mapping
+	prToSession?: Record<string, string>;
 }
 
 /**

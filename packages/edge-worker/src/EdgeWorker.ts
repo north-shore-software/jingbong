@@ -29,7 +29,6 @@ import type {
 	AgentEvent,
 	AgentRunnerConfig,
 	AgentSessionCreatedWebhook,
-	AgentSessionPromptedWebhook,
 	BaseBranchResolution,
 	ContentUpdateMessage,
 	CyrusAgentSession,
@@ -42,8 +41,8 @@ import type {
 	Issue,
 	IssueMinimal,
 	IssueStateChangeMessage,
-	IssueUnassignedWebhook,
 	IssueUpdateWebhook,
+	OpenedPullRequest,
 	RepositoryConfig,
 	RunnerType,
 	SerializableEdgeWorkerState,
@@ -53,14 +52,11 @@ import type {
 	UserPromptMessage,
 	Webhook,
 	WebhookAgentSession,
-	WebhookIssue,
 } from "cyrus-core";
 import {
+	AgentActivityContentType,
 	createLogger,
 	GitHubTokenStore,
-	isAgentSessionCreatedWebhook,
-	isAgentSessionPromptedWebhook,
-	isCommentSessionId,
 	isContentUpdateMessage,
 	isIssueAssignedWebhook,
 	isIssueCommentMentionWebhook,
@@ -68,9 +64,7 @@ import {
 	isIssueNewCommentWebhook,
 	isIssueStateChangeMessage,
 	isIssueStateChangeWebhook,
-	isIssueStateIdUpdateWebhook,
 	isIssueTitleOrDescriptionUpdateWebhook,
-	isIssueUnassignedWebhook,
 	isSessionStartMessage,
 	isStopSignalMessage,
 	isUnassignMessage,
@@ -105,7 +99,6 @@ import {
 	isIssueCommentPayload,
 	isPullRequestReviewCommentPayload,
 	isPullRequestReviewPayload,
-	stripMention,
 } from "cyrus-github-event-transport";
 import {
 	LinearEventTransport,
@@ -125,6 +118,13 @@ import { AskUserQuestionHandler } from "./AskUserQuestionHandler.js";
 import { AttachmentService } from "./AttachmentService.js";
 import { ConfigManager, type RepositoryChanges } from "./ConfigManager.js";
 import { CommentModeHandler } from "./comment-mode/CommentModeHandler.js";
+import { mentionsHandle, stripMentions } from "./comment-mode/mentions.js";
+import { commentSkillDirs, loadCommentSkill } from "./comment-mode/skills.js";
+import type {
+	CommentSessionCreator,
+	PromptCommentSessionRequest,
+	StartCommentSessionRequest,
+} from "./comment-mode/types.js";
 import { DefaultSkillsDeployer } from "./DefaultSkillsDeployer.js";
 import { EgressProxy } from "./EgressProxy.js";
 import { GitService } from "./GitService.js";
@@ -154,11 +154,29 @@ import {
 	SkillsPluginResolver,
 } from "./SkillsPluginResolver.js";
 import { resolveSandboxWritablePaths } from "./sandboxWritablePaths.js";
+import {
+	CommentThreadActivitySink,
+	type CommentThreadOutputShaping,
+} from "./sinks/CommentThreadActivitySink.js";
 import type { IActivitySink } from "./sinks/IActivitySink.js";
 import { LinearActivitySink } from "./sinks/LinearActivitySink.js";
-import { ToolPermissionResolver } from "./ToolPermissionResolver.js";
-import type { AgentSessionData, EdgeWorkerEvents } from "./types.js";
+import { NoopActivitySink } from "./sinks/NoopActivitySink.js";
+import {
+	type SessionMode,
+	ToolPermissionResolver,
+} from "./ToolPermissionResolver.js";
+import type { EdgeWorkerEvents } from "./types.js";
 import { UserAccessControl } from "./UserAccessControl.js";
+import {
+	buildGitHubAppEnv,
+	buildHiddenEnv,
+	formatBuildReply,
+	formatWritableFollowUpReply,
+	normalizePrKey,
+	parseBuildReport,
+	publishWritableSessionChanges,
+	WritablePublishError,
+} from "./writableSession.js";
 
 export declare interface EdgeWorker {
 	on<K extends keyof EdgeWorkerEvents>(
@@ -213,6 +231,10 @@ export class EdgeWorker extends EventEmitter {
 	private askUserQuestionHandler: AskUserQuestionHandler;
 	/** "@handle" mentions in ordinary Linear comments, skills and reactions */
 	private commentMode: CommentModeHandler;
+	/** Persisted mapping from Linear comment thread rootCommentId -> sessionId */
+	private commentThreadToSession = new Map<string, string>();
+	/** Persisted mapping from GitHub PR "owner/repo#prNumber" (lowercased) -> sessionId */
+	private prToSession = new Map<string, string>();
 	/** User access control for whitelisting/blacklisting Linear users */
 	private userAccessControl: UserAccessControl;
 	private logger: ILogger;
@@ -258,25 +280,6 @@ export class EdgeWorker extends EventEmitter {
 	 * Key format: `${createdAt}:${issueId}`
 	 */
 	private processedIssueUpdateKeys = new Set<string>();
-
-	/**
-	 * Sessions parked due to blocked-by dependencies.
-	 * Key: Linear issue ID (the blocked issue)
-	 * Value: All data needed to replay initializeAgentRunner when unblocked
-	 */
-	private parkedSessions = new Map<
-		string,
-		{
-			agentSession: AgentSessionCreatedWebhook["agentSession"];
-			repositories: RepositoryConfig[];
-			linearWorkspaceId: string;
-			guidance?: AgentSessionCreatedWebhook["guidance"];
-			commentBody?: string | null;
-			baseBranchOverrides?: Map<string, string>;
-			routingMethod?: string;
-			blockingIssueIds: string[];
-		}
-	>();
 
 	/**
 	 * Resolve `~/` prefixes in path-bearing config fields that are otherwise
@@ -391,10 +394,13 @@ export class EdgeWorker extends EventEmitter {
 		this.repositoryRouter = new RepositoryRouter(repositoryRouterDeps);
 		this.gitService = new GitService({ cyrusHome: this.cyrusHome });
 
-		// Initialize AskUserQuestion handler for elicitation via Linear select signal
+		// Initialize AskUserQuestion handler for elicitation via session activity sink
 		this.askUserQuestionHandler = new AskUserQuestionHandler({
 			getIssueTracker: (linearWorkspaceId: string) => {
 				return this.getIssueTrackerForWorkspace(linearWorkspaceId) ?? null;
+			},
+			getActivitySink: (sessionId: string) => {
+				return this.agentSessionManager.getActivitySink(sessionId);
 			},
 		});
 
@@ -409,13 +415,12 @@ export class EdgeWorker extends EventEmitter {
 				getTracker: (workspaceId) => this.issueTrackers.get(workspaceId),
 				getSession: (sessionId) =>
 					this.agentSessionManager.getSession(sessionId),
+				getSessionForThread: (rootCommentId) =>
+					this.commentThreadToSession.get(rootCommentId),
 				awaitingAnswer: (sessionId) =>
-					this.askUserQuestionHandler.hasPendingQuestion(sessionId) ||
-					this.repositoryRouter.hasPendingSelection(sessionId),
-				startSession: (webhook, repos) =>
-					this.handleAgentSessionCreatedWebhook(webhook, repos),
-				promptSession: (webhook) =>
-					this.handleUserPromptedAgentActivity(webhook),
+					this.askUserQuestionHandler.hasPendingQuestion(sessionId),
+				startSession: (request) => this.startSession(request),
+				promptSession: (request) => this.promptSession(request),
 				routeRepositories: async (workspaceId, issue, repos) => {
 					const team = await issue.team;
 					const result =
@@ -434,7 +439,13 @@ export class EdgeWorker extends EventEmitter {
 							} as unknown as AgentSessionCreatedWebhook,
 							repos,
 						);
-					return result.type === "selected" ? result.repositories : null;
+					return result.type === "selected"
+						? {
+								repositories: result.repositories,
+								baseBranchOverrides: result.baseBranchOverrides,
+								routingMethod: result.routingMethod,
+							}
+						: null;
 				},
 				pinRepositories: async (issueId, repos) => {
 					this.repositoryRouter.getIssueRepositoryCache().set(
@@ -990,6 +1001,63 @@ export class EdgeWorker extends EventEmitter {
 		return process.env.GITHUB_TOKEN;
 	}
 
+	private isGitHubBotMentioned(body: string, botUsername?: string): boolean {
+		if (mentionsHandle(body)) return true;
+		if (!botUsername) return false;
+		const escaped = botUsername.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		return new RegExp(`(^|[^\\w.])@${escaped}\\b`, "i").test(body);
+	}
+
+	private stripGitHubMentions(body: string, botUsername?: string): string {
+		let text = stripMentions(body);
+		if (botUsername) {
+			const escaped = botUsername.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+			text = text.replace(new RegExp(`@${escaped}\\b`, "gi"), " ");
+		}
+		return text.replace(/[ \t]{2,}/g, " ").trim();
+	}
+
+	private makeSyntheticPrIssue(
+		repository: RepositoryConfig,
+		prNumber: number,
+		prTitle: string | null | undefined,
+		branchRef: string,
+		prUrl: string,
+	): Issue {
+		return {
+			id: `github-pr-${repository.id}-${prNumber}`,
+			identifier: `${repository.name}-PR-${prNumber}`,
+			title: prTitle || `PR #${prNumber}`,
+			description: null,
+			url: prUrl,
+			branchName: branchRef,
+			assigneeId: null,
+			stateId: null,
+			teamId: null,
+			labelIds: [],
+			priority: 0,
+			createdAt: new Date(),
+			updatedAt: new Date(),
+			archivedAt: null,
+			state: Promise.resolve(undefined),
+			assignee: Promise.resolve(undefined),
+			team: Promise.resolve(undefined),
+			parent: Promise.resolve(undefined),
+			project: Promise.resolve(undefined),
+			labels: () => Promise.resolve({ nodes: [] }),
+			comments: () => Promise.resolve({ nodes: [] }),
+			attachments: () => Promise.resolve({ nodes: [] }),
+			children: () => Promise.resolve({ nodes: [] }),
+			inverseRelations: () => Promise.resolve({ nodes: [] }),
+			update: () =>
+				Promise.resolve({
+					success: true,
+					issue: undefined,
+					lastSyncId: 0,
+				}),
+		} as unknown as Issue;
+	}
+
 	private async handleGitHubWebhook(
 		event: GitHubCommentWebhookEvent,
 		reservedGitHubPrSlot = false,
@@ -997,10 +1065,9 @@ export class EdgeWorker extends EventEmitter {
 		this.activeWebhookCount++;
 		let githubPrQueueKey: string | undefined;
 		let hasReservedGitHubPrSlot = reservedGitHubPrSlot;
-		let githubPrSlotReleased = false;
 
 		try {
-			// Only handle comments on pull requests
+			// Only handle comments/reviews on pull requests
 			if (!isCommentOnPullRequest(event)) {
 				this.logger.debug("Ignoring GitHub comment on non-PR issue");
 				return;
@@ -1018,27 +1085,18 @@ export class EdgeWorker extends EventEmitter {
 
 			// Skip comments from the bot itself to prevent infinite loops
 			const botUsername = process.env.GITHUB_BOT_USERNAME;
-			if (botUsername && commentAuthor === botUsername) {
+			if (
+				botUsername &&
+				(commentAuthor === botUsername ||
+					commentAuthor === `${botUsername}[bot]`)
+			) {
 				this.logger.debug(
-					`Ignoring comment from bot user @${botUsername} on ${repoFullName}#${prNumber}`,
+					`Ignoring comment from bot user @${commentAuthor} on ${repoFullName}#${prNumber}`,
 				);
 				return;
 			}
 
-			// For pull_request_review events, defensively check review state
-			// (must happen before the mention check — reviews don't contain @mentions)
-			if (isPullRequestReviewPayload(event.payload)) {
-				if (event.payload.review.state !== "changes_requested") {
-					this.logger.debug(
-						`Ignoring pull_request_review with state: ${event.payload.review.state}`,
-					);
-					return;
-				}
-			}
-
-			// Honor the PR-review trigger toggle: when disabled, ignore
-			// pull_request_review events entirely — no acknowledgement comment and
-			// no agent session. Defaults to enabled when the flag is unset.
+			// Honor the PR-review trigger toggle if explicitly disabled
 			if (isPullRequestReview && this.config.prReviewTrigger === false) {
 				this.logger.debug(
 					`PR review trigger is disabled, ignoring pull_request_review on ${repoFullName}#${prNumber}`,
@@ -1046,28 +1104,25 @@ export class EdgeWorker extends EventEmitter {
 				return;
 			}
 
-			// Only trigger on comments that mention the bot (when configured)
-			// Skip this check for pull_request_review events — reviews don't @mention the bot
-			if (
-				!isPullRequestReview &&
-				botUsername &&
-				!commentBody.includes(`@${botUsername}`)
-			) {
+			// Jingbong only triggers on GitHub PRs when explicitly @mentioned
+			// (never unprompted on ordinary PR comments or reviews).
+			if (!this.isGitHubBotMentioned(commentBody, botUsername)) {
 				this.logger.debug(
-					`Ignoring comment without @${botUsername} mention on ${repoFullName}#${prNumber}`,
+					`Ignoring GitHub PR event without mention on ${repoFullName}#${prNumber}`,
 				);
 				return;
 			}
 
 			this.logger.info(
-				`Processing GitHub webhook: ${repoFullName}#${prNumber} by @${commentAuthor}${isPullRequestReview ? " (pull_request_review)" : ""}`,
+				`Processing GitHub PR mention: ${repoFullName}#${prNumber} by @${commentAuthor}${isPullRequestReview ? " (pull_request_review)" : ""}`,
 			);
 
-			// Add "eyes" reaction to acknowledge receipt (not for pull_request_review — we post a comment instead)
+			const repository = this.findRepositoryByGitHubUrl(repoFullName);
 			const reactionToken = await this.resolveGitHubToken(
 				event,
-				this.findRepositoryByGitHubUrl(repoFullName) ?? undefined,
+				repository ?? undefined,
 			);
+
 			if (reactionToken && !isPullRequestReview) {
 				const commentId = extractCommentId(event);
 				if (commentId) {
@@ -1090,39 +1145,28 @@ export class EdgeWorker extends EventEmitter {
 				}
 			}
 
-			// Find the repository configuration that matches this GitHub repo
-			const repository = this.findRepositoryByGitHubUrl(repoFullName);
 			if (!repository) {
 				this.logger.warn(
 					`No repository configured for GitHub repo: ${repoFullName}`,
 				);
-
-				// Only reply on signals where the user clearly directed something at us:
-				// an explicit @-mention, or a pull_request_review requesting changes.
-				const wasMentioned =
-					!!botUsername && commentBody.includes(`@${botUsername}`);
-				const shouldReply = wasMentioned || isPullRequestReview;
-
-				if (shouldReply && reactionToken && prNumber) {
-					const commonPreamble = [
+				if (reactionToken && prNumber) {
+					const notice = [
 						`Jingbong received this webhook but has no repository configured for \`${repoFullName}\`, so no agent session was started.`,
 						``,
 						`**Likely causes:**`,
-						`- The owner/org was **renamed or transferred** on GitHub. Webhooks are delivered under the current owner name, but Jingbong's stored repository URL still points at the old one. GitHub's web redirects don't apply to webhook payloads — the stored URL has to be updated explicitly.`,
+						`- The owner/org was **renamed or transferred** on GitHub. Webhooks are delivered under the current owner name, but Jingbong's stored repository URL still points at the old one.`,
 						`- The stored repository URL has a typo (e.g. wrong org/owner) and doesn't match the repo this event came from.`,
 						`- The GitHub App / webhook is installed on a repo Jingbong isn't configured for at all.`,
 						``,
-					];
-
-					const fix = `**What to do:** open \`~/.cyrus/config.json\` on the worker and update the \`githubUrl\` of the relevant repository to \`https://github.com/${repoFullName}\`. The worker watches the config file and will pick up the change automatically. If this repo shouldn't be sending events to Jingbong at all, remove the GitHub App from it instead.`;
-
+						`**What to do:** open \`~/.cyrus/config.json\` on the worker and update the \`githubUrl\` of the relevant repository to \`https://github.com/${repoFullName}\`.`,
+					].join("\n");
 					this.gitHubCommentService
 						.postIssueComment({
 							token: reactionToken,
 							owner: extractRepoOwner(event),
 							repo: extractRepoName(event),
 							issueNumber: prNumber,
-							body: [...commonPreamble, fix].join("\n"),
+							body: notice,
 						})
 						.catch((err: unknown) => {
 							this.logger.warn(
@@ -1133,8 +1177,6 @@ export class EdgeWorker extends EventEmitter {
 				return;
 			}
 
-			const agentSessionManager = this.agentSessionManager;
-
 			if (!reservedGitHubPrSlot) {
 				if (this.activeGitHubPrSessions.has(sessionKey)) {
 					const queue = this.queuedGitHubPrEvents.get(sessionKey) ?? [];
@@ -1143,7 +1185,6 @@ export class EdgeWorker extends EventEmitter {
 					this.logger.info(
 						`Queued GitHub webhook for ${repoFullName}#${prNumber}; ${queue.length} event(s) waiting`,
 					);
-
 					if (reactionToken && prNumber) {
 						this.gitHubCommentService
 							.postIssueComment({
@@ -1161,34 +1202,13 @@ export class EdgeWorker extends EventEmitter {
 					}
 					return;
 				}
-
 				this.activeGitHubPrSessions.add(sessionKey);
 				hasReservedGitHubPrSlot = true;
 			}
 
-			// For pull_request_review events, post an instant acknowledgement comment
-			if (isPullRequestReview && reactionToken && prNumber) {
-				this.gitHubCommentService
-					.postIssueComment({
-						token: reactionToken,
-						owner: extractRepoOwner(event),
-						repo: extractRepoName(event),
-						issueNumber: prNumber,
-						body: "Received your change request. Getting started on those changes now.",
-					})
-					.catch((err: unknown) => {
-						this.logger.warn(
-							`Failed to post acknowledgement comment: ${err instanceof Error ? err.message : err}`,
-						);
-					});
-			}
-
-			// Determine the PR head branch and base branch
+			// Resolve PR head and base branch refs
 			let branchRef = extractPRBranchRef(event);
 			let baseBranchRef = extractPRBaseBranchRef(event);
-
-			// For issue_comment events, the branch refs are not in the payload
-			// We need to fetch them from the GitHub API
 			if (!branchRef && isIssueCommentPayload(event.payload)) {
 				const refs = await this.fetchPRBranchRefs(event, repository);
 				branchRef = refs?.headRef ?? null;
@@ -1202,205 +1222,313 @@ export class EdgeWorker extends EventEmitter {
 				return;
 			}
 
-			// For pull_request_review, the review body IS the task context (no mention to strip)
-			// For other events, strip the bot mention to get the task instructions
-			const mentionHandle = botUsername ? `@${botUsername}` : "@cyrusagent";
-			const taskInstructions = isPullRequestReview
-				? commentBody ||
-					"A reviewer has requested changes on this PR. Read the review comments to understand what needs to be changed."
-				: stripMention(commentBody, mentionHandle);
+			const taskInstructions =
+				this.stripGitHubMentions(commentBody, botUsername) ||
+				"Read the PR and respond to the mention above.";
+			const prUrl = `https://github.com/${repoFullName}/pull/${prNumber}`;
+			const getGitEnv = this.gitHubAppTokenProvider
+				? () => buildGitHubAppEnv(this.gitHubAppTokenProvider!, repoFullName)
+				: undefined;
 
-			// Check for an existing multi-repo session that includes this repository.
-			// If found, use its sub-worktree instead of creating a new workspace.
-			let workspace: { path: string; isGitWorktree: boolean } | null = null;
-			const multiRepoSession =
-				agentSessionManager.getActiveMultiRepoSessionForRepository(
-					repository.id,
-				);
+			const agentSessionManager = this.agentSessionManager;
+			const existingSessionId = this.getSessionForPr(repoFullName, prNumber);
+			const existingSession = existingSessionId
+				? agentSessionManager.getSession(existingSessionId)
+				: undefined;
 
-			if (multiRepoSession) {
-				const subWorktreePath =
-					multiRepoSession.workspace.repoPaths?.[repository.id];
-				if (subWorktreePath) {
-					workspace = { path: subWorktreePath, isGitWorktree: true };
-					this.logger.info(
-						`Resolved multi-repo sub-worktree for ${repository.name}: ${subWorktreePath}`,
+			let session: CyrusAgentSession;
+			let sessionRepos: RepositoryConfig[];
+			let sessionMode: SessionMode;
+			let resumeSessionId: string | undefined;
+			let isFollowUp: boolean;
+
+			if (existingSession) {
+				isFollowUp = true;
+				session = existingSession;
+				sessionMode = existingSession.checkout?.mode ?? "readonly";
+				const mappedRepos = (existingSession.repositories ?? [])
+					.map((ctx) => this.repositories.get(ctx.repositoryId))
+					.filter((r): r is RepositoryConfig => Boolean(r));
+				sessionRepos = mappedRepos.length > 0 ? mappedRepos : [repository];
+
+				if (sessionMode === "writable") {
+					const prBranch =
+						existingSession.checkout?.mode === "writable"
+							? (existingSession.checkout.repos[repository.id]?.branch ??
+								branchRef)
+							: branchRef;
+					const env = getGitEnv ? await getGitEnv() : undefined;
+					await this.gitService.syncSessionBranchFromOrigin(
+						repository.repositoryPath,
+						prBranch,
+						env,
 					);
-				} else {
-					this.logger.warn(
-						`No sub-worktree found for repo ${repository.name} in multi-repo session ${multiRepoSession.id}, falling back to root workspace`,
-					);
-					workspace = {
-						path: multiRepoSession.workspace.path,
-						isGitWorktree: true,
-					};
 				}
+
+				if (existingSession.checkout) {
+					const syntheticIssue = this.makeSyntheticPrIssue(
+						repository,
+						prNumber,
+						existingSession.issue?.title ?? prTitle,
+						branchRef,
+						prUrl,
+					);
+					if (existingSession.issue?.identifier) {
+						(syntheticIssue as { identifier: string }).identifier =
+							existingSession.issue.identifier;
+					}
+					const { workspace } = await this.gitService.createSessionCheckout({
+						sessionKey:
+							existingSession.sessionKey ??
+							`pr-${prNumber}-${event.deliveryId.slice(0, 8)}`,
+						issue: syntheticIssue,
+						repositories: sessionRepos,
+						mode: sessionMode,
+						existing: existingSession.checkout,
+						globalSetupScript: this.config.global_setup_script,
+					});
+					existingSession.workspace = workspace;
+				}
+
+				resumeSessionId =
+					existingSession.opencodeSessionId ||
+					existingSession.claudeSessionId ||
+					existingSession.geminiSessionId ||
+					existingSession.codexSessionId ||
+					existingSession.cursorSessionId;
 			} else {
-				// Single-repo or no existing session: create workspace as before
-				workspace = await this.createGitHubWorkspace(
+				isFollowUp = false;
+				// External PR: read-only by default; writable only if an explicit write skill is invoked
+				const skillMatch = /^([a-z0-9][a-z0-9_-]*)(?:\s+([\s\S]*))?$/i.exec(
+					taskInstructions,
+				);
+				const loadedSkill = skillMatch
+					? await loadCommentSkill(
+							skillMatch[1]!,
+							commentSkillDirs(this.cyrusHome),
+						)
+					: null;
+				sessionMode = loadedSkill?.build ? "writable" : "readonly";
+				sessionRepos = [repository];
+
+				const shortDelivery =
+					event.deliveryId.replace(/[^A-Za-z0-9._-]+/g, "").slice(0, 8) || "pr";
+				const prSessionKey = `pr-${prNumber}-${shortDelivery}`;
+				const githubSessionId = `github-pr-${repository.id}-${prNumber}-${shortDelivery}`;
+				const syntheticIssue = this.makeSyntheticPrIssue(
 					repository,
-					branchRef,
 					prNumber,
+					prTitle,
+					branchRef,
+					prUrl,
 				);
-			}
 
-			if (!workspace) {
-				this.logger.error(
-					`Failed to create workspace for ${repoFullName}#${prNumber}`,
+				const { workspace, checkout } =
+					await this.gitService.createSessionCheckout({
+						sessionKey: prSessionKey,
+						issue: syntheticIssue,
+						repositories: [repository],
+						mode: sessionMode,
+						baseBranchOverrides: new Map([
+							[
+								repository.id,
+								sessionMode === "readonly"
+									? branchRef
+									: baseBranchRef || repository.baseBranch,
+							],
+						]),
+						...(sessionMode === "writable"
+							? { branchOverrides: new Map([[repository.id, branchRef]]) }
+							: {}),
+						globalSetupScript: this.config.global_setup_script,
+						getGitEnv,
+					});
+
+				const issueMinimal: IssueMinimal = {
+					id: sessionKey,
+					identifier: `${extractRepoName(event)}#${prNumber}`,
+					title: prTitle || `PR #${prNumber}`,
+					branchName: branchRef,
+				};
+
+				session = agentSessionManager.createCyrusAgentSession(
+					githubSessionId,
+					sessionKey,
+					issueMinimal,
+					workspace,
+					"github",
+					[
+						{
+							repositoryId: repository.id,
+							branchName: sessionMode === "writable" ? branchRef : undefined,
+							baseBranchName: baseBranchRef || repository.baseBranch,
+						},
+					],
 				);
-				return;
-			}
-
-			this.logger.info(`GitHub workspace created at: ${workspace.path}`);
-
-			// Create a synthetic session for this GitHub PR comment
-			const issueMinimal: IssueMinimal = {
-				id: sessionKey,
-				identifier: `${extractRepoName(event)}#${prNumber}`,
-				title: prTitle || `PR #${prNumber}`,
-				branchName: branchRef,
-			};
-
-			// Create an internal agent session (no Linear session for GitHub)
-			const githubSessionId = `github-${event.deliveryId}`;
-			agentSessionManager.createCyrusAgentSession(
-				githubSessionId,
-				sessionKey,
-				issueMinimal,
-				workspace,
-				"github", // Don't stream activities to Linear for GitHub sources
-				[
-					{
-						repositoryId: repository.id,
-						branchName: branchRef,
-						baseBranchName: baseBranchRef ?? repository.baseBranch,
+				session.checkout = checkout;
+				session.sessionKey = prSessionKey;
+				this.sessionRepositories.set(githubSessionId, repository.id);
+				this.recordOpenedPrs(session, {
+					[repository.id]: {
+						slug: repoFullName,
+						prNumber,
+						url: prUrl,
 					},
-				],
-			);
-
-			// Register session-to-repo mapping and activity sink
-			this.sessionRepositories.set(githubSessionId, repository.id);
-			const activitySink = this.getActivitySinkForRepo(repository.id);
-			if (activitySink) {
-				agentSessionManager.setActivitySink(githubSessionId, activitySink);
+				});
 			}
 
-			const session = agentSessionManager.getSession(githubSessionId);
-			if (!session) {
-				this.logger.error(
-					`Failed to create session for GitHub webhook ${event.deliveryId}`,
-				);
-				return;
-			}
-
-			// Initialize session metadata
 			if (!session.metadata) {
 				session.metadata = {};
 			}
-
-			// Store GitHub-specific metadata for reply posting
 			session.metadata.commentId = String(extractCommentId(event));
 
-			// Build the system prompt for this GitHub PR session
-			const systemPrompt = isPullRequestReview
-				? this.buildGitHubChangeRequestSystemPrompt(
-						event,
-						branchRef,
-						taskInstructions,
-					)
-				: this.buildGitHubSystemPrompt(event, branchRef, taskInstructions);
+			const systemPrompt = this.buildGitHubSystemPrompt(
+				event,
+				branchRef,
+				taskInstructions,
+				sessionMode,
+				isFollowUp,
+			);
+			const allowedTools = this.buildAllowedTools(
+				sessionRepos,
+				undefined,
+				sessionMode,
+			);
+			const disallowedTools = this.buildDisallowedTools(
+				sessionRepos,
+				undefined,
+				sessionMode,
+			);
+			const allowedDirectories = [
+				...new Set([
+					...sessionRepos.map((r) => r.repositoryPath),
+					...this.gitService.getGitMetadataDirectoriesForWorkspace(
+						session.workspace,
+					),
+				]),
+			];
 
-			// Build allowed tools using the GitHub platform resolver, which honors
-			// `githubAllowedTools` on the workspace config and falls back to
-			// `GITHUB_DEFAULT_ALLOWED_TOOLS`.
-			const allowedTools =
-				this.toolPermissionResolver.buildGithubAllowedTools(repository);
-			const disallowedTools = this.buildDisallowedTools(repository);
-			const allowedDirectories: string[] = [repository.repositoryPath];
-
-			// Create agent runner using the standard config builder
 			const { config: runnerConfig, runnerType } =
 				await this.buildAgentRunnerConfig(
 					session,
 					repository,
-					githubSessionId,
+					session.id,
 					systemPrompt,
 					allowedTools,
 					allowedDirectories,
 					disallowedTools,
-					undefined, // resumeSessionId
-					undefined, // labels
-					undefined, // issueDescription
-					200, // maxTurns
-					undefined, // linearWorkspaceId
+					resumeSessionId,
+					undefined,
+					undefined,
+					200,
+					undefined,
 					this.buildSkillSessionContext(repository, undefined, session),
-					"github", // sessionPlatform → uses githubMcpConfigs override
+					"github",
+					sessionMode,
 				);
 
-			// A runner's start() promise can remain open after a successful turn
-			// (for example, warm Claude sessions). Advance the PR queue on the
-			// terminal result instead, so one held-open process cannot block later
-			// GitHub requests for the same worktree indefinitely.
-			const onMessage = runnerConfig.onMessage;
-			let githubReplyPosted = false;
-			let runner: IAgentRunner;
+			// Swap activity sink to NoopActivitySink for the GitHub turn so a
+			// Linear-originated build session never cross-posts raw output to Linear.
+			const previousSink = agentSessionManager.getActivitySink(session.id);
+			agentSessionManager.setActivitySink(
+				session.id,
+				new NoopActivitySink(`github-${repoFullName}#${prNumber}`),
+			);
+
+			const originalOnMessage = runnerConfig.onMessage;
+			let runner!: IAgentRunner;
 			runnerConfig.onMessage = async (message: SDKMessage) => {
 				try {
-					await onMessage?.(message);
+					await originalOnMessage?.(message);
 				} finally {
-					if (message.type === "result" && !githubReplyPosted) {
-						githubReplyPosted = true;
-						this.postGitHubReply(event, runner, repository).catch((error) => {
-							this.logger.error(
-								`Failed to post GitHub reply to ${repoFullName}#${prNumber}`,
-								error instanceof Error ? error : new Error(String(error)),
-							);
-						});
-						runner.completeStream?.();
-						if (hasReservedGitHubPrSlot && githubPrQueueKey) {
-							this.advanceGitHubPrQueue(githubPrQueueKey);
-							githubPrSlotReleased = true;
-						}
+					if (message.type === "result") {
+						runner?.completeStream?.();
 					}
 				}
 			};
 
 			runner = this.createRunnerForType(runnerType, runnerConfig);
-
-			// Store the runner in the session manager
-			agentSessionManager.addAgentRunner(githubSessionId, runner);
-
-			// Save persisted state
+			agentSessionManager.addAgentRunner(session.id, runner);
 			await this.savePersistedState();
 
 			this.emit(
 				"session:started",
-				sessionKey,
-				issueMinimal as unknown as Issue,
+				session.issueId ?? sessionKey,
+				(session.issue ?? {
+					id: sessionKey,
+					identifier: `${extractRepoName(event)}#${prNumber}`,
+					title: prTitle || `PR #${prNumber}`,
+					branchName: branchRef,
+				}) as unknown as Issue,
 				repository.id,
 			);
 
 			this.logger.info(
-				`Starting ${runnerType} runner for GitHub PR ${repoFullName}#${prNumber}`,
+				`${isFollowUp ? "Resuming" : "Starting"} ${sessionMode} ${runnerType} session ${session.id} for GitHub PR ${repoFullName}#${prNumber}`,
 			);
 
-			// Start the session and handle completion
-			try {
-				const sessionInfo = await runner.start(taskInstructions);
-				this.logger.info(`GitHub session started: ${sessionInfo.sessionId}`);
+			const userPrompt = isFollowUp
+				? `GitHub PR #${prNumber} (${repoFullName}) comment from @${commentAuthor} (${extractCommentUrl(event)}):\n\n${taskInstructions}`
+				: taskInstructions;
 
-				// A runner that exits before emitting a result still needs a reply.
-				if (!githubReplyPosted) {
-					githubReplyPosted = true;
-					await this.postGitHubReply(event, runner, repository);
+			try {
+				await runner.start(userPrompt);
+				await agentSessionManager.waitForPendingMessages(session.id);
+
+				const agentText = this.extractLastAssistantText(runner);
+
+				if (
+					sessionMode === "writable" &&
+					session.checkout?.mode === "writable" &&
+					this.gitHubAppTokenProvider
+				) {
+					const published = await publishWritableSessionChanges({
+						issue: {
+							identifier:
+								session.issue?.identifier ??
+								`${extractRepoName(event)}#${prNumber}`,
+							title: session.issue?.title ?? prTitle ?? `PR #${prNumber}`,
+						},
+						repositories: sessionRepos,
+						workspace: session.workspace,
+						checkout: session.checkout,
+						tokenProvider: this.gitHubAppTokenProvider,
+						existingPrs: session.openedPrs,
+						defaultCommitSubject: `Address feedback on ${repoFullName}#${prNumber}`,
+						createPrs: false,
+						logger: this.logger,
+					});
+					this.recordOpenedPrs(session, published.openedPrs);
+					const replyBody =
+						formatWritableFollowUpReply(agentText, published) ||
+						"Updated the pull request branch.";
+					await this.postGitHubReplyBody(event, replyBody, repository);
+				} else {
+					const replyBody =
+						agentText || "Task completed. Please review the response above.";
+					await this.postGitHubReplyBody(event, replyBody, repository);
 				}
 			} catch (error) {
+				let message = error instanceof Error ? error.message : String(error);
+				if (
+					error instanceof WritablePublishError &&
+					error.unpushedRepos.length > 0
+				) {
+					message = `${message}\n\nThe unpushed commit is kept on the local branch \`${error.branch}\` in ${error.unpushedRepos.join(", ")}.`;
+				}
 				this.logger.error(
-					`GitHub session error for ${repoFullName}#${prNumber}`,
-					error instanceof Error ? error : new Error(String(error)),
+					`GitHub session error for ${repoFullName}#${prNumber}: ${message}`,
 				);
+				await this.postGitHubReplyBody(
+					event,
+					`⚠️ Jingbong failed to process this request: ${message.slice(0, 1000)}`,
+					repository,
+				).catch(() => {});
 			} finally {
-				await this.savePersistedState();
+				if (previousSink) {
+					agentSessionManager.setActivitySink(session.id, previousSink);
+				}
+				await this.finishSessionRun(session.id);
 			}
 		} catch (error) {
 			this.logger.error(
@@ -1408,11 +1536,7 @@ export class EdgeWorker extends EventEmitter {
 				error instanceof Error ? error : new Error(String(error)),
 			);
 		} finally {
-			if (
-				hasReservedGitHubPrSlot &&
-				githubPrQueueKey &&
-				!githubPrSlotReleased
-			) {
+			if (hasReservedGitHubPrSlot && githubPrQueueKey) {
 				this.advanceGitHubPrQueue(githubPrQueueKey);
 			}
 			this.activeWebhookCount--;
@@ -1621,69 +1745,14 @@ Your base branch \`${branchName}\` has received ${commitCount} new commit(s). Co
 	}
 
 	/**
-	 * Create a git worktree for a GitHub PR branch.
-	 * If the worktree already exists for this branch, reuse it.
-	 */
-	private async createGitHubWorkspace(
-		repository: RepositoryConfig,
-		branchRef: string,
-		prNumber: number,
-	): Promise<{ path: string; isGitWorktree: boolean } | null> {
-		try {
-			// Use the GitService to create the worktree
-			// Create a synthetic issue-like object for the git service
-			const syntheticIssue = {
-				id: `github-pr-${prNumber}`,
-				identifier: `PR-${prNumber}`,
-				title: `PR #${prNumber}`,
-				description: null,
-				url: "",
-				branchName: branchRef,
-				assigneeId: null,
-				stateId: null,
-				teamId: null,
-				labelIds: [],
-				priority: 0,
-				createdAt: new Date(),
-				updatedAt: new Date(),
-				archivedAt: null,
-				state: Promise.resolve(undefined),
-				assignee: Promise.resolve(undefined),
-				team: Promise.resolve(undefined),
-				parent: Promise.resolve(undefined),
-				project: Promise.resolve(undefined),
-				labels: () => Promise.resolve({ nodes: [] }),
-				comments: () => Promise.resolve({ nodes: [] }),
-				attachments: () => Promise.resolve({ nodes: [] }),
-				children: () => Promise.resolve({ nodes: [] }),
-				inverseRelations: () => Promise.resolve({ nodes: [] }),
-				update: () =>
-					Promise.resolve({
-						success: true,
-						issue: undefined,
-						lastSyncId: 0,
-					}),
-			} as unknown as Issue;
-
-			return await this.gitService.createGitWorktree(syntheticIssue, [
-				repository,
-			]);
-		} catch (error) {
-			this.logger.error(
-				`Failed to create GitHub workspace for PR #${prNumber}`,
-				error instanceof Error ? error : new Error(String(error)),
-			);
-			return null;
-		}
-	}
-
-	/**
-	 * Build a system prompt for a GitHub PR comment session.
+	 * Build a system prompt for a GitHub PR session (read-only or isolated writable).
 	 */
 	private buildGitHubSystemPrompt(
 		event: GitHubCommentWebhookEvent,
 		branchRef: string,
 		taskInstructions: string,
+		mode: SessionMode = "readonly",
+		isFollowUp = false,
 	): string {
 		const repoFullName = extractRepoFullName(event);
 		const prNumber = extractPRNumber(event);
@@ -1691,7 +1760,21 @@ Your base branch \`${branchName}\` has received ${commitCount} new commit(s). Co
 		const commentAuthor = extractCommentAuthor(event);
 		const commentUrl = extractCommentUrl(event);
 
-		return `You are working on a GitHub Pull Request.
+		const modeInstructions =
+			mode === "writable"
+				? [
+						`- You are checked out on the PR branch \`${branchRef}\` in a writable session`,
+						`- Make the requested changes and run relevant tests/checks`,
+						`- Do not commit, push, switch branches, or run \`gh\` — leave your changes in the working tree; Jingbong will commit and push them as the GitHub App bot`,
+						`- Be concise in your response as it will be posted back to the GitHub PR`,
+					]
+				: [
+						`- You are in a read-only checkout of the PR branch \`${branchRef}\``,
+						`- You can read and search files to answer questions or review changes; you cannot modify files or push`,
+						`- Be concise in your response as it will be posted back to the GitHub PR`,
+					];
+
+		return `You are working on a GitHub Pull Request${isFollowUp ? " (continuing an existing session)" : ""}.
 
 ## Context
 - **Repository**: ${repoFullName}
@@ -1704,90 +1787,53 @@ Your base branch \`${branchName}\` has received ${commitCount} new commit(s). Co
 ${taskInstructions}
 
 ## Instructions
-- You are already checked out on the PR branch \`${branchRef}\`
-- Make changes directly to the code on this branch
-- After making changes, commit and push them to the branch
-- Be concise in your responses as they will be posted back to the GitHub PR`;
+${modeInstructions.join("\n")}`;
 	}
 
 	/**
-	 * Build a system prompt for a GitHub PR change request review session.
+	 * Extract the last assistant text (or terminal result text) from a runner.
 	 */
-	private buildGitHubChangeRequestSystemPrompt(
-		event: GitHubCommentWebhookEvent,
-		branchRef: string,
-		reviewBody: string,
-	): string {
-		const repoFullName = extractRepoFullName(event);
-		const prNumber = extractPRNumber(event);
-		const prTitle = extractPRTitle(event);
-		const commentAuthor = extractCommentAuthor(event);
-		const commentUrl = extractCommentUrl(event);
-
-		const hasReviewBody = reviewBody.trim().length > 0;
-
-		const taskSection = hasReviewBody
-			? `## Reviewer Feedback
-${reviewBody}
-
-## Instructions
-- Read the PR diff and the reviewer's feedback above to understand all requested changes
-- You are already checked out on the PR branch \`${branchRef}\`
-- Address all the reviewer's feedback and make the necessary changes
-- After making changes, commit and push them to the branch
-- Respond with a concise summary of the changes you made`
-			: `## Instructions
-- The reviewer has requested changes but did not leave a summary comment
-- Use \`gh api repos/${repoFullName}/pulls/${prNumber}/reviews\` to read the review comments and understand what changes are needed
-- You are already checked out on the PR branch \`${branchRef}\`
-- Address all the reviewer's feedback and make the necessary changes
-- After making changes, commit and push them to the branch
-- Respond with a concise summary of the changes you made`;
-
-		return `You are working on a GitHub Pull Request that has received a change request review.
-
-## Context
-- **Repository**: ${repoFullName}
-- **PR**: #${prNumber} - ${prTitle || "Untitled"}
-- **Branch**: ${branchRef}
-- **Reviewer**: @${commentAuthor}
-- **Review URL**: ${commentUrl}
-
-${taskSection}`;
+	private extractLastAssistantText(runner: IAgentRunner): string | undefined {
+		const messages = runner.getMessages?.() ?? [];
+		const lastResult = [...messages]
+			.reverse()
+			.find((m) => m.type === "result") as
+			| { result?: string; is_error?: boolean }
+			| undefined;
+		if (lastResult && !lastResult.is_error && lastResult.result?.trim()) {
+			return lastResult.result.trim();
+		}
+		const lastAssistantMessage = [...messages]
+			.reverse()
+			.find((m) => m.type === "assistant");
+		if (
+			lastAssistantMessage &&
+			lastAssistantMessage.type === "assistant" &&
+			"message" in lastAssistantMessage
+		) {
+			const msg = lastAssistantMessage as {
+				message: { content: Array<{ type: string; text?: string }> };
+			};
+			const textBlocks = (msg.message.content ?? [])
+				.filter((block) => block.type === "text" && block.text)
+				.map((block) => block.text!.trim())
+				.filter(Boolean);
+			if (textBlocks.length > 0) {
+				return textBlocks.join("\n\n");
+			}
+		}
+		return undefined;
 	}
 
 	/**
-	 * Post a reply back to the GitHub PR comment after the session completes.
+	 * Post a reply body back to the GitHub PR comment or review comment thread.
 	 */
-	private async postGitHubReply(
+	private async postGitHubReplyBody(
 		event: GitHubCommentWebhookEvent,
-		runner: IAgentRunner,
+		body: string,
 		repository: RepositoryConfig,
 	): Promise<void> {
 		try {
-			// Get the last assistant message from the runner as the summary
-			const messages = runner.getMessages();
-			const lastAssistantMessage = [...messages]
-				.reverse()
-				.find((m) => m.type === "assistant");
-
-			let summary = "Task completed. Please review the changes on this branch.";
-			if (
-				lastAssistantMessage &&
-				lastAssistantMessage.type === "assistant" &&
-				"message" in lastAssistantMessage
-			) {
-				const msg = lastAssistantMessage as {
-					message: { content: Array<{ type: string; text?: string }> };
-				};
-				const textBlock = msg.message.content?.find(
-					(block) => block.type === "text" && block.text,
-				);
-				if (textBlock?.text) {
-					summary = textBlock.text;
-				}
-			}
-
 			const owner = extractRepoOwner(event);
 			const repo = extractRepoName(event);
 			const prNumber = extractPRNumber(event);
@@ -1805,29 +1851,27 @@ ${taskSection}`;
 					"Cannot post GitHub reply: no installation token or GITHUB_TOKEN configured",
 				);
 				this.logger.debug(
-					`Would have posted reply to ${owner}/${repo}#${prNumber} (comment ${commentId}): ${summary}`,
+					`Would have posted reply to ${owner}/${repo}#${prNumber} (comment ${commentId}): ${body}`,
 				);
 				return;
 			}
 
 			if (event.eventType === "pull_request_review_comment") {
-				// Reply to the specific review comment thread
 				await this.gitHubCommentService.postReviewCommentReply({
 					token,
 					owner,
 					repo,
 					pullNumber: prNumber,
 					commentId,
-					body: summary,
+					body,
 				});
 			} else {
-				// Post as a regular issue comment on the PR
 				await this.gitHubCommentService.postIssueComment({
 					token,
 					owner,
 					repo,
 					issueNumber: prNumber,
-					body: summary,
+					body,
 				});
 			}
 
@@ -2354,23 +2398,11 @@ ${taskSection}`;
 								);
 							}
 
-							// Post cancellation message to tracker
-							const issueTracker = this.issueTrackers.get(
-								requireLinearWorkspaceId(repo),
+							// Post cancellation message via the session's activity sink
+							await this.agentSessionManager.createResponseActivity(
+								session.id,
+								`**Repository Removed from Configuration**\n\nThis repository (\`${repo.name}\`) has been removed from the Jingbong configuration. All active sessions for this repository have been stopped.\n\nIf you need to continue working on this issue, please contact your administrator to restore the repository configuration.`,
 							);
-							if (issueTracker && session.externalSessionId) {
-								await this.postActivityDirect(
-									issueTracker,
-									{
-										agentSessionId: session.externalSessionId,
-										content: {
-											type: "response",
-											body: `**Repository Removed from Configuration**\n\nThis repository (\`${repo.name}\`) has been removed from the Jingbong configuration. All active sessions for this repository have been stopped.\n\nIf you need to continue working on this issue, please contact your administrator to restore the repository configuration.`,
-										},
-									},
-									"repository removal",
-								);
-							}
 						} catch (error) {
 							this.logger.error(
 								`  ❌ Failed to stop session ${session.id}:`,
@@ -2456,35 +2488,21 @@ ${taskSection}`;
 			if (await this.commentMode.handleWebhook(webhook, repos)) {
 				return;
 			}
-			// Route to specific webhook handlers based on webhook type
-			// NOTE: Traditional webhooks (assigned, comment) are disabled in favor of agent session events
-			if (isIssueAssignedWebhook(webhook)) {
-				return;
-			} else if (isIssueCommentMentionWebhook(webhook)) {
-				return;
-			} else if (isIssueNewCommentWebhook(webhook)) {
-				return;
-			} else if (isIssueUnassignedWebhook(webhook)) {
-				// Keep unassigned webhook active
-				await this.handleIssueUnassignedWebhook(webhook);
-			} else if (isAgentSessionCreatedWebhook(webhook)) {
-				await this.handleAgentSessionCreatedWebhook(webhook, repos);
-			} else if (isAgentSessionPromptedWebhook(webhook)) {
-				await this.handleUserPromptedAgentActivity(webhook);
-			} else if (isIssueStateChangeWebhook(webhook)) {
-				// Intentional early return: state changes are handled exclusively via the message bus
-				// (handleIssueStateChangeMessage), not the legacy webhook path. This differs from
-				// unassign which still uses the legacy handler — state change was built message-bus-first.
-				return;
-			} else if (isIssueDeletedWebhook(webhook)) {
-				// Issue deletion also handled via message bus — same cleanup as terminal state.
+			// Route remaining Linear webhooks. Linear agent-session delegation/prompt
+			// webhooks are not used in Jingbong (all Linear interaction is via comments).
+			if (
+				isIssueAssignedWebhook(webhook) ||
+				isIssueCommentMentionWebhook(webhook) ||
+				isIssueNewCommentWebhook(webhook) ||
+				isIssueStateChangeWebhook(webhook) ||
+				isIssueDeletedWebhook(webhook)
+			) {
+				// Terminal state changes & deletions are handled via the message bus
+				// (handleIssueStateChangeMessage) as a worktree cleanup backstop.
 				return;
 			} else if (isIssueTitleOrDescriptionUpdateWebhook(webhook)) {
 				// Handle issue title/description/attachments updates - feed changes into active session
 				await this.handleIssueContentUpdate(webhook);
-			} else if (isIssueStateIdUpdateWebhook(webhook)) {
-				// Handle issue state changes — wake up parked sessions when blocking issues complete
-				await this.handleIssueStateChange(webhook);
 			} else {
 				if (process.env.CYRUS_WEBHOOK_DEBUG === "true") {
 					this.logger.debug(
@@ -2712,71 +2730,6 @@ ${taskSection}`;
 	// ============================================================================
 
 	/**
-	 * Handle issue unassignment webhook
-	 */
-	private async handleIssueUnassignedWebhook(
-		webhook: IssueUnassignedWebhook,
-	): Promise<void> {
-		if (!webhook.notification.issue) {
-			this.logger.warn("Received issue unassignment webhook without issue");
-			return;
-		}
-
-		const issueId = webhook.notification.issue.id;
-
-		// Get cached repository, with fallback to searching sessions
-		let repository = this.getCachedRepository(issueId);
-		if (!repository) {
-			// Fallback: search sessions for this issue to find the repository
-			this.logger.info(
-				`No cached repository for issue unassignment ${webhook.notification.issue.identifier}, searching sessions`,
-			);
-
-			const sessions = this.agentSessionManager.getSessionsByIssueId(issueId);
-			if (sessions.length > 0) {
-				const firstSession = sessions[0]!;
-				const repoId = this.sessionRepositories.get(firstSession.id);
-				if (repoId) {
-					repository = this.repositories.get(repoId) ?? null;
-					if (repository) {
-						this.logger.info(
-							`Recovered repository ${repoId} for unassignment of ${webhook.notification.issue.identifier} from session manager`,
-						);
-					}
-				}
-
-				if (!repository) {
-					// Sessions exist but no repository mapping — still stop the sessions
-					this.logger.warn(
-						`Found ${sessions.length} session(s) for unassigned issue ${webhook.notification.issue.identifier} but no repository mapping, stopping sessions without farewell comment`,
-					);
-					for (const session of sessions) {
-						this.agentSessionManager.requestSessionStop(session.id);
-						session.agentRunner?.stop();
-					}
-					return;
-				}
-			}
-
-			if (!repository) {
-				this.logger.debug(
-					`No active sessions found for unassigned issue ${webhook.notification.issue.identifier}`,
-				);
-				return;
-			}
-		}
-
-		this.logger.info(
-			`Handling issue unassignment: ${webhook.notification.issue.identifier}`,
-		);
-
-		await this.handleIssueUnassigned(
-			webhook.notification.issue,
-			webhook.organizationId,
-		);
-	}
-
-	/**
 	 * Handle issue content update webhook (title, description, or attachments).
 	 *
 	 * When the title, description, or attachments of an issue are updated, this handler feeds
@@ -3002,270 +2955,6 @@ ${taskSection}`;
 		}
 	}
 
-	/**
-	 * Build an XML-formatted prompt for issue content updates (title, description, attachments).
-	 *
-	 * The prompt clearly shows what fields changed by comparing old vs new values,
-	 * and includes guidance for the agent to evaluate whether these changes affect
-	 * its current implementation or action plan.
-	 */
-	/**
-	 * Check if an issue has unresolved blocked-by dependencies.
-	 * Fetches the issue from Linear and checks its inverse relations for blocking issues
-	 * that haven't been completed or canceled.
-	 */
-	private async checkBlockedByDependencies(
-		agentSession: AgentSessionCreatedWebhook["agentSession"],
-		linearWorkspaceId: string,
-	): Promise<{
-		blocked: boolean;
-		blockingIssueIds: string[];
-		blockingIdentifiers: string[];
-	}> {
-		const issue = agentSession.issue;
-		if (!issue) {
-			return { blocked: false, blockingIssueIds: [], blockingIdentifiers: [] };
-		}
-
-		try {
-			const fullIssue = await this.fetchFullIssueDetails(
-				issue.id,
-				linearWorkspaceId,
-			);
-			if (!fullIssue) {
-				return {
-					blocked: false,
-					blockingIssueIds: [],
-					blockingIdentifiers: [],
-				};
-			}
-
-			const blockingIssues =
-				await this.promptBuilder.fetchBlockingIssues(fullIssue);
-			if (blockingIssues.length === 0) {
-				return {
-					blocked: false,
-					blockingIssueIds: [],
-					blockingIdentifiers: [],
-				};
-			}
-
-			// Filter to only unresolved blockers (not completed or canceled)
-			const unresolvedBlockers: Array<{
-				id: string;
-				identifier: string;
-			}> = [];
-			for (const blocker of blockingIssues) {
-				try {
-					const state = await blocker.state;
-					if (
-						state &&
-						state.type !== "completed" &&
-						state.type !== "canceled"
-					) {
-						unresolvedBlockers.push({
-							id: blocker.id,
-							identifier: blocker.identifier,
-						});
-					}
-				} catch {
-					// If we can't resolve the state, assume it's unresolved
-					unresolvedBlockers.push({
-						id: blocker.id,
-						identifier: blocker.identifier,
-					});
-				}
-			}
-
-			if (unresolvedBlockers.length === 0) {
-				return {
-					blocked: false,
-					blockingIssueIds: [],
-					blockingIdentifiers: [],
-				};
-			}
-
-			return {
-				blocked: true,
-				blockingIssueIds: unresolvedBlockers.map((b) => b.id),
-				blockingIdentifiers: unresolvedBlockers.map((b) => b.identifier),
-			};
-		} catch (error) {
-			this.logger.error(
-				`Failed to check blocked-by dependencies for ${issue.identifier}:`,
-				error,
-			);
-			// On error, don't block — proceed with normal flow
-			return { blocked: false, blockingIssueIds: [], blockingIdentifiers: [] };
-		}
-	}
-
-	/**
-	 * Handle issue state change webhooks.
-	 * When a blocking issue is completed, wake up any parked sessions that were waiting on it.
-	 */
-	private async handleIssueStateChange(
-		webhook: IssueUpdateWebhook,
-	): Promise<void> {
-		const issueData = webhook.data;
-		const completedIssueId = issueData.id;
-		const issueIdentifier = issueData.identifier;
-
-		// Only care about transitions TO completed or canceled states
-		// The IssueWebhookPayload has a stateId field — resolve the state
-		// via the issue tracker to check if it's a completion state
-		const stateId = issueData.stateId;
-		if (!stateId) {
-			return;
-		}
-
-		// Find workspace for this webhook to resolve state type
-		const linearWorkspaceId = webhook.organizationId;
-		const issueTracker = this.issueTrackers.get(linearWorkspaceId);
-		if (!issueTracker) {
-			return;
-		}
-
-		// Fetch the issue to check its current state type
-		let stateType: string | undefined;
-		try {
-			const fullIssue = await issueTracker.fetchIssue(completedIssueId);
-			const state = await fullIssue.state;
-			stateType = state?.type;
-		} catch {
-			// Can't resolve state — skip
-			return;
-		}
-
-		if (stateType !== "completed" && stateType !== "canceled") {
-			return;
-		}
-
-		this.logger.debug(
-			`Issue ${issueIdentifier} moved to ${stateType} — checking for parked sessions to wake`,
-		);
-
-		// Find parked sessions that were blocked by this issue
-		const sessionsToWake: string[] = [];
-		for (const [blockedIssueId, parked] of this.parkedSessions.entries()) {
-			if (parked.blockingIssueIds.includes(completedIssueId)) {
-				// Remove this blocker from the list
-				parked.blockingIssueIds = parked.blockingIssueIds.filter(
-					(id) => id !== completedIssueId,
-				);
-
-				// If no more blockers, wake the session
-				if (parked.blockingIssueIds.length === 0) {
-					sessionsToWake.push(blockedIssueId);
-				} else {
-					this.logger.debug(
-						`Parked session for issue ${blockedIssueId} still has ${parked.blockingIssueIds.length} remaining blocker(s)`,
-					);
-				}
-			}
-		}
-
-		// Wake up unblocked sessions
-		for (const blockedIssueId of sessionsToWake) {
-			const parked = this.parkedSessions.get(blockedIssueId);
-			if (!parked) continue;
-
-			this.parkedSessions.delete(blockedIssueId);
-
-			this.logger.info(
-				`Waking parked session for issue ${parked.agentSession.issue?.identifier} — all blockers resolved`,
-			);
-
-			// Post activity about waking up
-			await this.activityPoster.postThoughtActivity(
-				parked.agentSession.id,
-				parked.linearWorkspaceId,
-				`All blocking dependencies are now resolved — starting work.`,
-			);
-
-			// Replay the normal initializeAgentRunner flow
-			try {
-				await this.initializeAgentRunner(
-					parked.agentSession,
-					parked.repositories,
-					parked.linearWorkspaceId,
-					parked.guidance,
-					parked.commentBody,
-					parked.baseBranchOverrides,
-					parked.routingMethod,
-				);
-			} catch (error) {
-				this.logger.error(
-					`Failed to wake parked session for issue ${blockedIssueId}:`,
-					error,
-				);
-			}
-		}
-	}
-
-	/**
-	 * Handle a user re-prompt on a parked (blocked-by) session.
-	 * Re-checks blocking status: if clear, wakes the session; if still blocked, re-posts status.
-	 */
-	private async handleParkedSessionReprompt(
-		_webhook: AgentSessionPromptedWebhook,
-		issueId: string,
-	): Promise<void> {
-		const parked = this.parkedSessions.get(issueId);
-		if (!parked) return;
-
-		const blockResult = await this.checkBlockedByDependencies(
-			parked.agentSession,
-			parked.linearWorkspaceId,
-		);
-
-		if (blockResult.blocked) {
-			// Still blocked — update the parked entry and re-post status
-			parked.blockingIssueIds = blockResult.blockingIssueIds;
-			const blockerList = blockResult.blockingIdentifiers
-				.map((id) => `**${id}**`)
-				.join(", ");
-			await this.activityPoster.postThoughtActivity(
-				parked.agentSession.id,
-				parked.linearWorkspaceId,
-				`Still blocked by ${blockerList}. Will start automatically when resolved.`,
-			);
-			this.logger.info(
-				`Re-prompt on parked session for ${parked.agentSession.issue?.identifier}: still blocked by ${blockResult.blockingIdentifiers.join(", ")}`,
-			);
-			return;
-		}
-
-		// Blockers resolved — wake the session
-		this.parkedSessions.delete(issueId);
-		this.logger.info(
-			`Re-prompt cleared blockers for ${parked.agentSession.issue?.identifier} — waking session`,
-		);
-
-		await this.activityPoster.postThoughtActivity(
-			parked.agentSession.id,
-			parked.linearWorkspaceId,
-			`Blocking dependencies are now resolved — starting work.`,
-		);
-
-		try {
-			await this.initializeAgentRunner(
-				parked.agentSession,
-				parked.repositories,
-				parked.linearWorkspaceId,
-				parked.guidance,
-				parked.commentBody,
-				parked.baseBranchOverrides,
-				parked.routingMethod,
-			);
-		} catch (error) {
-			this.logger.error(
-				`Failed to wake parked session for issue ${issueId} on re-prompt:`,
-				error,
-			);
-		}
-	}
-
 	private buildIssueUpdatePrompt(
 		issueIdentifier: string,
 		issueData: {
@@ -3315,168 +3004,264 @@ ${taskSection}`;
 		return workspaceConfig.linearToken;
 	}
 
+	/** Look up the session that owns a GitHub pull request (`owner/repo#prNumber`). */
+	public getSessionForPr(slug: string, prNumber: number): string | undefined {
+		return this.prToSession.get(normalizePrKey(slug, prNumber));
+	}
+
+	/** Record opened/tracked PRs on the session and persist `owner/repo#prNumber -> sessionId`. */
+	private recordOpenedPrs(
+		session: CyrusAgentSession,
+		openedPrs: Record<string, OpenedPullRequest>,
+	): void {
+		const entries = Object.entries(openedPrs);
+		if (entries.length === 0) return;
+		session.openedPrs = {
+			...session.openedPrs,
+			...openedPrs,
+		};
+		for (const [, pr] of entries) {
+			this.prToSession.set(normalizePrKey(pr.slug, pr.prNumber), session.id);
+		}
+	}
+
 	/**
-	 * Create a new Cyrus agent session with all necessary setup
-	 * @param sessionId The Linear agent activity session ID
-	 * @param issue Linear issue object
-	 * @param repositories Repository configurations (primary repo is repositories[0])
-	 * @param agentSessionManager Agent session manager instance
-	 * @param linearWorkspaceId Linear workspace ID (from webhook.organizationId)
-	 * @returns Object containing session details and setup information
+	 * Build a CommentThreadActivitySink for a Linear comment thread session.
 	 */
-	private async createCyrusAgentSession(
-		sessionId: string,
-		issue: { id: string; identifier: string },
-		repositoriesOrSingle: RepositoryConfig | RepositoryConfig[],
-		agentSessionManager: AgentSessionManager,
-		linearWorkspaceId: string,
-		baseBranchOverrides?: Map<string, string>,
-		routingMethod?: string,
-	): Promise<AgentSessionData> {
-		const repositories = Array.isArray(repositoriesOrSingle)
-			? repositoriesOrSingle
-			: [repositoriesOrSingle];
+	private createCommentThreadSink(
+		workspaceId: string,
+		issueId: string,
+		rootCommentId: string | undefined,
+		shaping?: CommentThreadOutputShaping,
+	): CommentThreadActivitySink | undefined {
+		const issueTracker = this.issueTrackers.get(workspaceId);
+		if (!issueTracker) {
+			return undefined;
+		}
+		return new CommentThreadActivitySink({
+			workspaceId,
+			issueTracker,
+			issueId,
+			rootCommentId,
+			formatHeader: (sid) => this.commentMode.commentHeader(sid),
+			shaping,
+		});
+	}
+
+	/**
+	 * Build the attachments directory path for a session.
+	 */
+	private getSessionAttachmentsDir(
+		issueIdentifier: string,
+		sessionKeyOrWorkspacePath: string,
+	): string {
+		const safeKey = sessionKeyOrWorkspacePath.includes("/")
+			? basename(sessionKeyOrWorkspacePath)
+			: sessionKeyOrWorkspacePath;
+		return join(this.cyrusHome, `${issueIdentifier}-${safeKey}`, "attachments");
+	}
+
+	/**
+	 * Drain queued session messages, persist state, and remove the session's
+	 * disposable worktree once its runner is no longer active.
+	 */
+	private async finishSessionRun(sessionId: string): Promise<void> {
+		await this.agentSessionManager.waitForPendingMessages(sessionId);
+		await this.savePersistedState();
+
+		const session = this.agentSessionManager.getSession(sessionId);
+		if (session?.checkout && !session.agentRunner?.isRunning()) {
+			try {
+				await this.gitService.removeSessionWorktree(session.workspace.path);
+			} catch (error) {
+				this.logger.warn(
+					`Failed to remove session worktree ${session.workspace.path}: ${(error as Error).message}`,
+				);
+			}
+		}
+	}
+
+	/**
+	 * Start a new comment-thread session with an isolated session checkout.
+	 */
+	async startSession(request: StartCommentSessionRequest): Promise<void> {
+		const {
+			sessionId,
+			sessionKey,
+			mode,
+			workspaceId,
+			issue,
+			rootCommentId,
+			commentId,
+			prompt,
+			repositories,
+			baseBranchOverrides,
+			creator,
+			buildInitialPrompt,
+			onCheckoutReady,
+			outputShaping,
+			bindThread = true,
+			nudgeOnEmptyResponse = false,
+			writableProfile,
+			writableRepoMetadata,
+		} = request;
+
+		if (repositories.length === 0) {
+			this.logger.warn(
+				`startSession called with no repositories for ${issue.identifier}`,
+			);
+			return;
+		}
+
 		const primaryRepo = repositories[0]!;
+		const accessResult = this.checkUserAccessForCreator(creator, primaryRepo);
+		if (!accessResult.allowed) {
+			this.logger.info(
+				`User ${accessResult.userName} blocked from starting session: ${accessResult.reason}`,
+			);
+			await this.handleBlockedCommentUser(
+				workspaceId,
+				issue.id,
+				rootCommentId ?? outputShaping?.errorParentId,
+				creator,
+				primaryRepo,
+			);
+			return;
+		}
 
-		// Fetch full Linear issue details using workspace ID from webhook context
-		const fullIssue = await this.fetchFullIssueDetails(
+		// Cache matched repositories for this issue
+		this.repositoryRouter.getIssueRepositoryCache().set(
 			issue.id,
-			linearWorkspaceId,
+			repositories.map((r) => r.id),
 		);
-		if (!fullIssue) {
-			throw new Error(`Failed to fetch full issue details for ${issue.id}`);
-		}
 
-		// Move issue to started state automatically, in case it's not already;
-		// sessions started from comments never change the status
-		if (!isCommentSessionId(sessionId)) {
-			await this.moveIssueToStartedState(fullIssue, linearWorkspaceId);
-		}
+		const log = this.logger.withContext({
+			sessionId,
+			platform: this.getRepositoryPlatform(workspaceId),
+			issueIdentifier: issue.identifier,
+		});
+		log.info(`Starting ${mode} comment session`);
 
-		// Create workspace using full issue data
-		// IMPORTANT: The CLI app (apps/cli/src/services/WorkerService.ts) typically provides
-		// a custom createWorkspace handler, so the handler path is the one taken in production.
-		// When adding new options here, always update the handler signature in config-types.ts
-		// AND the CLI's handler implementation in WorkerService.ts to pass them through.
-		this.logger.info(
-			`createCyrusAgentSession: passing baseBranchOverrides=${baseBranchOverrides ? `Map(size=${baseBranchOverrides.size}, keys=[${Array.from(baseBranchOverrides.keys()).join(",")}])` : "undefined"}, useCustomHandler=${!!this.config.handlers?.createWorkspace}`,
+		let sessionRef: CyrusAgentSession | undefined;
+		const wrappedShaping: CommentThreadOutputShaping | undefined = outputShaping
+			? {
+					...outputShaping,
+					onThreadCreated: (createdRootId) => {
+						if (sessionRef) {
+							sessionRef.commentThread = {
+								workspaceId,
+								issueId: sessionRef.issueId ?? issue.id,
+								rootCommentId: createdRootId,
+							};
+						}
+						this.commentThreadToSession.set(createdRootId, sessionId);
+						outputShaping.onThreadCreated?.(createdRootId);
+					},
+				}
+			: undefined;
+
+		const commentSink = this.createCommentThreadSink(
+			workspaceId,
+			issue.id,
+			rootCommentId,
+			wrappedShaping,
 		);
-		const workspace = this.config.handlers?.createWorkspace
-			? await this.config.handlers.createWorkspace(fullIssue, repositories, {
-					baseBranchOverrides,
-					onRepoSetupHookEvent: (activity) =>
-						this.activityPoster.postRepoSetupHookActivity(
-							sessionId,
-							linearWorkspaceId,
-							activity,
-						),
-				})
-			: await this.gitService.createGitWorktree(fullIssue, repositories, {
-					baseBranchOverrides,
-					onRepoSetupHookEvent: (activity) =>
-						this.activityPoster.postRepoSetupHookActivity(
-							sessionId,
-							linearWorkspaceId,
-							activity,
-						),
-				});
 
-		this.logger.debug(`Workspace created at: ${workspace.path}`);
+		const fullIssue =
+			(await this.fetchFullIssueDetails(issue.id, workspaceId)) ?? issue;
+
+		// Create isolated session checkout — fails hard without empty-dir fallback
+		const slugByRepoId = new Map(
+			(writableRepoMetadata ?? []).map((m) => [m.repo.id, m.slug]),
+		);
+		const getGitEnv =
+			mode === "writable" && this.gitHubAppTokenProvider
+				? (repo: RepositoryConfig) =>
+						buildGitHubAppEnv(
+							this.gitHubAppTokenProvider!,
+							slugByRepoId.get(repo.id),
+						)
+				: undefined;
+		let workspace: import("cyrus-core").Workspace;
+		let checkout: import("cyrus-core").SessionCheckout;
+		try {
+			const created = await this.gitService.createSessionCheckout({
+				sessionKey,
+				issue: fullIssue,
+				repositories,
+				mode,
+				baseBranchOverrides,
+				globalSetupScript: this.config.global_setup_script,
+				getGitEnv,
+			});
+			workspace = created.workspace;
+			checkout = created.checkout;
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			log.error(`Failed to create session checkout: ${message}`);
+			await commentSink?.postActivity(sessionId, {
+				type: AgentActivityContentType.Error,
+				body: `⚠️ Could not prepare repository checkout: ${message}`,
+			});
+			return;
+		}
 
 		const issueMinimal = this.convertLinearIssueToCore(fullIssue);
-
-		// Create RepositoryContext entries for ALL repositories
-		// Use resolved base branches from workspace creation (already accounts for
-		// commit-ish overrides, graphite blocked-by, parent issues, and defaults)
 		const repositoryContexts = repositories.map((repo) => ({
 			repositoryId: repo.id,
-			branchName: issueMinimal.branchName,
+			branchName:
+				checkout.mode === "writable"
+					? checkout.repos[repo.id]?.branch
+					: undefined,
 			baseBranchName:
-				workspace.resolvedBaseBranches?.[repo.id]?.branch ?? repo.baseBranch,
+				checkout.repos[repo.id]?.baseBranch ??
+				workspace.resolvedBaseBranches?.[repo.id]?.branch ??
+				repo.baseBranch,
 		}));
 
-		agentSessionManager.createCyrusAgentSession(
+		const session = this.agentSessionManager.createCyrusAgentSession(
 			sessionId,
-			issue.id,
+			fullIssue.id,
 			issueMinimal,
 			workspace,
 			"linear",
 			repositoryContexts,
 		);
+		sessionRef = session;
+		session.checkout = checkout;
+		session.sessionKey = sessionKey;
+		session.commentThread = {
+			workspaceId,
+			issueId: fullIssue.id,
+			...(rootCommentId ? { rootCommentId } : {}),
+		};
+		if (
+			rootCommentId &&
+			bindThread &&
+			!this.commentThreadToSession.has(rootCommentId)
+		) {
+			this.commentThreadToSession.set(rootCommentId, sessionId);
+		}
 
-		// Register session-to-repo mapping and activity sink (use primary repo)
 		this.sessionRepositories.set(sessionId, primaryRepo.id);
-		const activitySink = this.getActivitySinkForRepo(primaryRepo.id);
-		if (activitySink) {
-			agentSessionManager.setActivitySink(sessionId, activitySink);
+		if (commentSink) {
+			this.agentSessionManager.setActivitySink(sessionId, commentSink);
 		}
 
-		// Post combined routing + base branch activity
-		{
-			const repoLines = repositories.map((repo) => {
-				const resolution = workspace.resolvedBaseBranches?.[repo.id];
-				const branch = resolution?.branch ?? repo.baseBranch;
-				const sourceLabel = !resolution
-					? "default"
-					: resolution.source === "commit-ish"
-						? "override"
-						: resolution.source === "graphite-blocked-by"
-							? (resolution.detail ?? "graphite")
-							: resolution.source === "parent-issue"
-								? (resolution.detail ?? "parent")
-								: "default";
-				return `- **${repo.name}** → \`${branch}\` (${sourceLabel})`;
-			});
-			await this.postRoutingActivity(
-				sessionId,
-				linearWorkspaceId,
-				repoLines,
-				routingMethod,
-			);
-		}
-
-		// Get the newly created session
-		const session = agentSessionManager.getSession(sessionId);
-		if (!session) {
-			throw new Error(
-				`Failed to create session for agent activity session ${sessionId}`,
-			);
-		}
-
-		// Download attachments before creating Claude runner
-		const attachmentResult = await this.downloadIssueAttachments(
-			fullIssue,
-			linearWorkspaceId,
-			workspace.path,
-		);
-
-		// Pre-create attachments directory even if no attachments exist yet
-		const workspaceFolderName = basename(workspace.path);
-		const attachmentsDir = join(
-			this.cyrusHome,
-			workspaceFolderName,
-			"attachments",
+		// Download attachments into per-session directory outside the worktree
+		const attachmentsDir = this.getSessionAttachmentsDir(
+			fullIssue.identifier,
+			sessionKey,
 		);
 		await mkdir(attachmentsDir, { recursive: true });
+		const attachmentResult = buildInitialPrompt
+			? { manifest: "" }
+			: await this.downloadIssueAttachments(
+					fullIssue,
+					workspaceId,
+					`${fullIssue.identifier}-${sessionKey}`,
+				);
 
-		// Write Claude settings to disable co-authored-by attribution in the workspace.
-		// This uses the SDK's "local" settings source (loaded via settingSources: ["user", "project", "local"])
-		// to ensure Cyrus sessions don't add "Co-Authored-By: Claude" trailers to git commits.
-		const claudeSettingsDir = join(workspace.path, ".claude");
-		await mkdir(claudeSettingsDir, { recursive: true });
-		await writeFile(
-			join(claudeSettingsDir, "settings.local.json"),
-			JSON.stringify(
-				{
-					includeCoAuthoredBy: false,
-				},
-				null,
-				"\t",
-			),
-		);
-
-		// Build allowed directories list - always include attachments directory
-		// Include repository paths from all repositories
 		const allRepoPaths = repositories.map((repo) => repo.repositoryPath);
 		const allowedDirectories: string[] = [
 			...new Set([
@@ -3486,358 +3271,82 @@ ${taskSection}`;
 			]),
 		];
 
-		this.logger.debug(
-			`Configured allowed directories for ${fullIssue.identifier}:`,
-			allowedDirectories,
-		);
-
-		// Build allowed tools list with Linear MCP tools
-		const allowedTools = this.buildAllowedTools(repositories);
-		const disallowedTools = this.buildDisallowedTools(repositories);
-
-		return {
-			session,
-			fullIssue,
-			workspace,
-			attachmentResult,
-			attachmentsDir,
-			allowedDirectories,
-			allowedTools,
-			disallowedTools,
-		};
-	}
-
-	/**
-	 * Handle agent session created webhook
-	 * Can happen due to being 'delegated' or @ mentioned in a new thread
-	 * @param webhook The agent session created webhook
-	 * @param repos All available repositories for routing
-	 */
-	private async handleAgentSessionCreatedWebhook(
-		webhook: AgentSessionCreatedWebhook,
-		repos: RepositoryConfig[],
-	): Promise<void> {
-		const issueId = webhook.agentSession?.issue?.id;
-
-		// Check the cache first, as the agentSessionCreated webhook may have been triggered by an @mention
-		// on an issue that already has an agentSession and an associated repository.
-		let repositories: RepositoryConfig[] | null = null;
-		let baseBranchOverrides: Map<string, string> | undefined;
-		let routingMethod: string | undefined;
-		if (issueId) {
-			const cachedRepos = this.getCachedRepositories(issueId);
-			if (cachedRepos && cachedRepos.length > 0) {
-				repositories = cachedRepos;
-				this.logger.debug(
-					`Using cached repositories [${cachedRepos.map((r) => r.name).join(", ")}] for issue ${issueId}`,
-				);
-			}
-		}
-
-		// If not cached, perform routing logic
-		if (!repositories) {
-			const routingResult =
-				await this.repositoryRouter.determineRepositoryForWebhook(
-					webhook,
-					repos,
-				);
-
-			if (routingResult.type === "none") {
-				if (process.env.CYRUS_WEBHOOK_DEBUG === "true") {
-					this.logger.info(
-						`No repository configured for webhook from workspace ${webhook.organizationId}`,
-					);
-				}
-				return;
-			}
-
-			// Handle needs_selection case
-			if (routingResult.type === "needs_selection") {
-				await this.repositoryRouter.elicitUserRepositorySelection(
-					webhook,
-					routingResult.workspaceRepos,
-				);
-				// Selection in progress - will be handled by handleRepositorySelectionResponse
-				return;
-			}
-
-			// At this point, routingResult.type === "selected"
-			repositories = routingResult.repositories;
-			baseBranchOverrides = routingResult.baseBranchOverrides;
-			if (baseBranchOverrides && baseBranchOverrides.size > 0) {
-				this.logger.info(
-					`baseBranchOverrides received from routing: ${Array.from(
-						baseBranchOverrides.entries(),
-					)
-						.map(([id, branch]) => `${id}→${branch}`)
-						.join(", ")}`,
-				);
-			} else {
-				this.logger.info(`No baseBranchOverrides from routing result`);
-			}
-			routingMethod = routingResult.routingMethod;
-
-			// Cache all matched repositories for this issue as string[]
-			if (issueId) {
-				this.repositoryRouter.getIssueRepositoryCache().set(
-					issueId,
-					repositories.map((r) => r.id),
-				);
-			}
-		}
-
-		if (!webhook.agentSession.issue) {
-			this.logger.warn("Agent session created webhook missing issue");
-			return;
-		}
-
-		// User access control check (use primary repo)
-		const primaryRepo = repositories[0]!;
-		const accessResult = this.checkUserAccess(webhook, primaryRepo);
-		if (!accessResult.allowed) {
-			this.logger.info(
-				`User ${accessResult.userName} blocked from delegating: ${accessResult.reason}`,
-			);
-			await this.handleBlockedUser(webhook, primaryRepo, accessResult.reason);
-			return;
-		}
-
-		// Use organizationId from webhook as the Linear-native workspace ID source
-		const linearWorkspaceId = webhook.organizationId;
-
-		const log = this.logger.withContext({
-			sessionId: webhook.agentSession.id,
-			platform: this.getRepositoryPlatform(linearWorkspaceId),
-			issueIdentifier: webhook.agentSession.issue.identifier,
-		});
-		log.info(`Handling agent session created`);
-		const { agentSession, guidance } = webhook;
-		const commentBody = agentSession.comment?.body;
-
-		// If this issue is a sub-issue of an issue Cyrus has a session on, link the
-		// two so the parent is resumed when this session completes. Done before the
-		// blocked-by check so a parked child is linked as well.
-		await this.linkChildSessionToParentIssueSession(
-			agentSession.id,
-			agentSession.issue,
-			linearWorkspaceId,
-		);
-
-		// Check for blocked-by dependencies before starting work
-		const blockResult = await this.checkBlockedByDependencies(
-			agentSession,
-			linearWorkspaceId,
-		);
-		if (blockResult.blocked) {
-			// Park the session — don't create worktree or runner
-			const parkedIssueId = agentSession.issue!.id;
-			this.parkedSessions.set(parkedIssueId, {
-				agentSession,
-				repositories,
-				linearWorkspaceId,
-				guidance,
-				commentBody,
-				baseBranchOverrides,
-				routingMethod,
-				blockingIssueIds: blockResult.blockingIssueIds,
-			});
-
-			// Post acknowledgment to the Linear agent session
-			const blockerList = blockResult.blockingIdentifiers
-				.map((id) => `**${id}**`)
-				.join(", ");
-			await this.activityPoster.postThoughtActivity(
-				agentSession.id,
-				linearWorkspaceId,
-				`Blocked by ${blockerList} — will start automatically when ${blockResult.blockingIdentifiers.length === 1 ? "it is" : "they are"} resolved.`,
-			);
-
-			log.info(
-				`Session parked: issue ${agentSession.issue!.identifier} is blocked by ${blockResult.blockingIdentifiers.join(", ")}`,
-			);
-			return;
-		}
-
-		// Initialize agent runner using shared logic (pass full repositories array)
-		await this.initializeAgentRunner(
-			agentSession,
-			repositories,
-			linearWorkspaceId,
-			guidance,
-			commentBody,
-			baseBranchOverrides,
-			routingMethod,
-		);
-	}
-
-	/**
-
-	/**
-	 * Initialize and start agent runner for an agent session
-	 * This method contains the shared logic for creating an agent runner that both
-	 * handleAgentSessionCreatedWebhook and handleUserPromptedAgentActivity use.
-	 *
-	 * @param agentSession The Linear agent session
-	 * @param repositories Repository configurations (primary repo is repositories[0])
-	 * @param linearWorkspaceId Linear workspace ID (from webhook.organizationId)
-	 * @param guidance Optional guidance rules from Linear
-	 * @param commentBody Optional comment body (for mentions)
-	 * @param baseBranchOverrides Per-repo base branch overrides from [repo=name#branch] syntax
-	 */
-	private async initializeAgentRunner(
-		agentSession: AgentSessionCreatedWebhook["agentSession"],
-		repositories: RepositoryConfig[],
-		linearWorkspaceId: string,
-		guidance?: AgentSessionCreatedWebhook["guidance"],
-		commentBody?: string | null,
-		baseBranchOverrides?: Map<string, string>,
-		routingMethod?: string,
-	): Promise<void> {
-		const sessionId = agentSession.id;
-		const { issue } = agentSession;
-
-		if (!issue) {
-			this.logger.warn("Cannot initialize Claude runner without issue");
-			return;
-		}
-
-		const primaryRepo = repositories[0]!;
-
-		const log = this.logger.withContext({
-			sessionId,
-			issueIdentifier: issue.identifier,
-		});
-
-		// Log guidance if present
-		if (guidance && guidance.length > 0) {
-			log.debug(`Agent guidance received: ${guidance.length} rule(s)`);
-			for (const rule of guidance) {
-				let origin = "Unknown";
-				if (rule.origin) {
-					if (rule.origin.__typename === "TeamOriginWebhookPayload") {
-						origin = `Team: ${rule.origin.team.displayName}`;
-					} else {
-						origin = "Organization";
-					}
-				}
-				log.info(`- ${origin}: ${rule.body.substring(0, 100)}...`);
-			}
-		}
-
-		// HACK: This is required since the comment body is always populated, thus there is no other way to differentiate between the two trigger events
-		const AGENT_SESSION_MARKER = "This thread is for an agent session";
-		const isMentionTriggered =
-			commentBody && !commentBody.includes(AGENT_SESSION_MARKER);
-		// Check if the comment contains the /label-based-prompt command
-		const isLabelBasedPromptRequested = commentBody?.includes(
-			"/label-based-prompt",
-		);
-
-		const agentSessionManager = this.agentSessionManager;
-
-		// Post instant acknowledgment thought
-		await this.postInstantAcknowledgment(sessionId, linearWorkspaceId);
-
-		// Create the session using the shared method (pass full repositories array)
-		const sessionData = await this.createCyrusAgentSession(
-			sessionId,
-			issue,
-			repositories,
-			agentSessionManager,
-			linearWorkspaceId,
-			baseBranchOverrides,
-			routingMethod,
-		);
-
-		// Destructure the session data (excluding allowedTools which we'll build with promptType)
-		const {
-			session,
-			fullIssue,
-			workspace: _workspace,
-			attachmentResult,
-			attachmentsDir: _attachmentsDir,
-			allowedDirectories,
-		} = sessionData;
-
-		// Fetch labels early (needed for system prompt and runner selection)
 		const labels = await this.fetchIssueLabels(fullIssue);
+		const isLabelBasedPromptRequested =
+			!buildInitialPrompt && prompt.includes("/label-based-prompt");
 
-		log.info(`Starting agent session for issue ${fullIssue.identifier}`);
+		const team = await fullIssue.team;
+		const syntheticAgentSession: WebhookAgentSession = {
+			id: sessionId,
+			issueId: fullIssue.id,
+			issue: {
+				id: fullIssue.id,
+				identifier: fullIssue.identifier,
+				title: fullIssue.title,
+				description: fullIssue.description ?? null,
+				url: fullIssue.url,
+				teamId: team?.id,
+				team: team
+					? { id: team.id, key: team.key, name: team.name }
+					: undefined,
+			},
+			commentId,
+			comment: { id: commentId, body: prompt },
+			creator,
+		} as unknown as WebhookAgentSession;
 
-		// Build and start Claude with initial prompt using full issue (streaming mode)
-		log.info(`Building initial prompt for issue ${fullIssue.identifier}`);
 		try {
-			// Create input for unified prompt assembly
-			const input: PromptAssemblyInput = {
-				session,
-				fullIssue,
-				repositories,
-				repository: primaryRepo,
-				userComment: commentBody || "", // Empty for delegation, present for mentions
-				attachmentManifest: attachmentResult.manifest,
-				guidance: guidance || undefined,
-				agentSession,
-				labels,
-				isNewSession: true,
-				isStreaming: false, // Not yet streaming
-				isMentionTriggered: isMentionTriggered || false,
-				isLabelBasedPromptRequested: isLabelBasedPromptRequested || false,
-				resolvedBaseBranches: sessionData.workspace.resolvedBaseBranches,
-				linearWorkspaceId,
-			};
+			if (onCheckoutReady) {
+				await onCheckoutReady(checkout, workspace);
+			}
 
-			// Use unified prompt assembly
-			const assembly = await this.assemblePrompt(input);
+			const assembly = buildInitialPrompt
+				? await buildInitialPrompt(checkout, workspace)
+				: await this.assemblePrompt({
+						session,
+						fullIssue,
+						repositories,
+						repository: primaryRepo,
+						userComment: prompt,
+						attachmentManifest: attachmentResult.manifest,
+						agentSession: syntheticAgentSession,
+						labels,
+						isNewSession: true,
+						isStreaming: false,
+						isMentionTriggered: true,
+						isLabelBasedPromptRequested,
+						resolvedBaseBranches: workspace.resolvedBaseBranches,
+						linearWorkspaceId: workspaceId,
+					});
 
-			// Get systemPromptVersion for tracking (TODO: add to PromptAssembly metadata)
 			let systemPromptVersion: string | undefined;
 			let promptType:
 				| "debugger"
 				| "builder"
 				| "scoper"
 				| "orchestrator"
-				| "graphite-orchestrator"
 				| undefined;
 
-			if (!isMentionTriggered || isLabelBasedPromptRequested) {
+			if (isLabelBasedPromptRequested) {
 				const systemPromptResult = await this.determineSystemPromptFromLabels(
 					labels,
 					primaryRepo,
 				);
 				systemPromptVersion = systemPromptResult?.version;
 				promptType = systemPromptResult?.type;
-
-				// Post thought about system prompt selection
-				if (assembly.systemPrompt) {
-					await this.postSystemPromptSelectionThought(
-						sessionId,
-						labels,
-						linearWorkspaceId,
-						primaryRepo.id,
-					);
-				}
 			}
 
-			// Build allowed tools list with Linear MCP tools (now with prompt type context)
-			const allowedTools = this.buildAllowedTools(repositories, promptType);
+			const allowedTools = this.buildAllowedTools(
+				repositories,
+				promptType,
+				mode,
+			);
 			const disallowedTools = this.buildDisallowedTools(
 				repositories,
 				promptType,
+				mode,
 			);
 
-			log.debug(
-				`Configured allowed tools for ${fullIssue.identifier}:`,
-				allowedTools,
-			);
-			if (disallowedTools.length > 0) {
-				log.debug(
-					`Configured disallowed tools for ${fullIssue.identifier}:`,
-					disallowedTools,
-				);
-			}
-
-			// Create agent runner with system prompt from assembly
-			// buildAgentRunnerConfig now determines runner type from labels internally
 			const { config: runnerConfig, runnerType } =
 				await this.buildAgentRunnerConfig(
 					session,
@@ -3848,26 +3357,19 @@ ${taskSection}`;
 					allowedDirectories,
 					disallowedTools,
 					undefined, // resumeSessionId
-					labels, // Pass labels for runner selection and model override
-					fullIssue.description || undefined, // Description tags can override label selectors
+					labels,
+					fullIssue.description || undefined,
 					undefined, // maxTurns
-					linearWorkspaceId,
+					workspaceId,
 					this.buildSkillSessionContext(primaryRepo, fullIssue, session),
+					"linear",
+					mode,
 				);
 
-			log.debug(
-				`Label-based runner selection for new session: ${runnerType} (session ${sessionId})`,
-			);
-
 			const runner = this.createRunnerForType(runnerType, runnerConfig);
-
-			// Store runner by comment ID
-			agentSessionManager.addAgentRunner(sessionId, runner);
-
-			// Save state after mapping changes
+			this.agentSessionManager.addAgentRunner(sessionId, runner);
 			await this.savePersistedState();
 
-			// Emit events using full issue (core Issue type)
 			this.emit("session:started", fullIssue.id, fullIssue, primaryRepo.id);
 			this.config.handlers?.onSessionStart?.(
 				fullIssue.id,
@@ -3875,98 +3377,437 @@ ${taskSection}`;
 				primaryRepo.id,
 			);
 
-			// Update runner with version information (if available)
-			// Note: updatePromptVersions is specific to ClaudeRunner
 			if (
 				systemPromptVersion &&
 				"updatePromptVersions" in runner &&
 				typeof runner.updatePromptVersions === "function"
 			) {
-				runner.updatePromptVersions({
-					systemPromptVersion,
-				});
+				runner.updatePromptVersions({ systemPromptVersion });
 			}
 
-			// Log metadata for debugging
-			log.debug(
-				`Initial prompt built successfully - components: ${assembly.metadata.components.join(", ")}, type: ${assembly.metadata.promptType}, length: ${assembly.userPrompt.length} characters`,
-			);
+			const isBuildPublish =
+				writableProfile === "build" && checkout.mode === "writable";
+			if (isBuildPublish && checkout.mode === "writable" && commentSink) {
+				commentSink.setDeferResponses(true);
+			}
 
-			// Start session - use streaming mode if supported for ability to add messages later
 			if (runner.supportsStreamingInput && runner.startStreaming) {
-				log.debug(`Starting streaming session`);
-				const sessionInfo = await runner.startStreaming(assembly.userPrompt);
-				log.debug(`Streaming session started: ${sessionInfo.sessionId}`);
+				await runner.startStreaming(assembly.userPrompt);
 			} else {
-				log.debug(`Starting non-streaming session`);
-				const sessionInfo = await runner.start(assembly.userPrompt);
-				log.debug(`Non-streaming session started: ${sessionInfo.sessionId}`);
+				await runner.start(assembly.userPrompt);
 			}
-			// Note: AgentSessionManager will be initialized automatically when the first system message
-			// is received via handleClaudeMessage() callback
+
+			if (isBuildPublish && checkout.mode === "writable" && commentSink) {
+				await this.agentSessionManager.waitForPendingMessages(sessionId);
+				let deferred = commentSink.consumeDeferredResult();
+				if (deferred.error) {
+					throw new Error(deferred.error);
+				}
+
+				let report = parseBuildReport(deferred.response ?? null);
+				for (let nudge = 1; !report && nudge <= 2; nudge++) {
+					const runnerSessionId =
+						session.opencodeSessionId ||
+						session.claudeSessionId ||
+						session.geminiSessionId ||
+						session.codexSessionId ||
+						session.cursorSessionId;
+					if (!runnerSessionId) {
+						break;
+					}
+					log.warn(
+						`Build on ${fullIssue.identifier}: no JSON report in final message, nudging (${nudge}/2)`,
+					);
+					commentSink.setDeferResponses(true);
+					const { config: nudgeConfig, runnerType: nudgeRunnerType } =
+						await this.buildAgentRunnerConfig(
+							session,
+							primaryRepo,
+							sessionId,
+							assembly.systemPrompt,
+							allowedTools,
+							allowedDirectories,
+							disallowedTools,
+							runnerSessionId,
+							labels,
+							fullIssue.description || undefined,
+							undefined,
+							workspaceId,
+							this.buildSkillSessionContext(primaryRepo, fullIssue, session),
+							"linear",
+							mode,
+						);
+					const nudgeRunner = this.createRunnerForType(
+						nudgeRunnerType,
+						nudgeConfig,
+					);
+					this.agentSessionManager.addAgentRunner(sessionId, nudgeRunner);
+					const nudgePrompt =
+						"Your final message was not the required JSON object. Reply now with only that JSON object, exactly as <final_message> specifies, and nothing else.";
+					if (
+						nudgeRunner.supportsStreamingInput &&
+						nudgeRunner.startStreaming
+					) {
+						await nudgeRunner.startStreaming(nudgePrompt);
+					} else {
+						await nudgeRunner.start(nudgePrompt);
+					}
+					await this.agentSessionManager.waitForPendingMessages(sessionId);
+					deferred = commentSink.consumeDeferredResult();
+					if (deferred.error) {
+						throw new Error(deferred.error);
+					}
+					report = parseBuildReport(deferred.response ?? null);
+				}
+
+				commentSink.setDeferResponses(false);
+				const resolvedReport = report ?? {
+					summary: "(the agent's final report could not be read)",
+					assumptions: [],
+					repos: {},
+				};
+
+				const tokenProvider = this.gitHubAppTokenProvider;
+				if (!tokenProvider) {
+					throw new Error(
+						"couldn't get a GitHub App token: GITHUB_APP_ID / GITHUB_APP_INSTALLATION_ID are not set",
+					);
+				}
+				const published = await publishWritableSessionChanges({
+					issue: {
+						identifier: fullIssue.identifier,
+						title: fullIssue.title,
+						url: fullIssue.url,
+					},
+					repositories,
+					workspace: session.workspace,
+					checkout,
+					tokenProvider,
+					existingPrs: session.openedPrs,
+					report: resolvedReport,
+					metadata: writableRepoMetadata,
+					logger: log,
+				});
+				this.recordOpenedPrs(session, published.openedPrs);
+				await commentSink.postImmediateResponse(
+					sessionId,
+					formatBuildReply(resolvedReport, published),
+				);
+				log.info(
+					`Build on ${fullIssue.identifier} done: ${published.prs.map((p) => p.url).join(", ") || "no changes"}`,
+				);
+			} else if (nudgeOnEmptyResponse && commentSink) {
+				await this.agentSessionManager.waitForPendingMessages(sessionId);
+				for (let nudge = 1; nudge <= 2; nudge++) {
+					if (commentSink.hasPostedActivity()) {
+						break;
+					}
+					const runnerSessionId =
+						session.opencodeSessionId ||
+						session.claudeSessionId ||
+						session.geminiSessionId ||
+						session.codexSessionId ||
+						session.cursorSessionId;
+					if (!runnerSessionId) {
+						break;
+					}
+					log.warn(
+						`Empty final message from comment session ${sessionId}; nudging (${nudge}/2)`,
+					);
+					const { config: nudgeConfig, runnerType: nudgeRunnerType } =
+						await this.buildAgentRunnerConfig(
+							session,
+							primaryRepo,
+							sessionId,
+							assembly.systemPrompt,
+							allowedTools,
+							allowedDirectories,
+							disallowedTools,
+							runnerSessionId,
+							labels,
+							fullIssue.description || undefined,
+							undefined,
+							workspaceId,
+							this.buildSkillSessionContext(primaryRepo, fullIssue, session),
+							"linear",
+							mode,
+						);
+					const nudgeRunner = this.createRunnerForType(
+						nudgeRunnerType,
+						nudgeConfig,
+					);
+					this.agentSessionManager.addAgentRunner(sessionId, nudgeRunner);
+					const nudgePrompt =
+						"Your last message was empty. Reply now with the skill's complete final output, exactly as the skill specifies, and nothing else.";
+					if (
+						nudgeRunner.supportsStreamingInput &&
+						nudgeRunner.startStreaming
+					) {
+						await nudgeRunner.startStreaming(nudgePrompt);
+					} else {
+						await nudgeRunner.start(nudgePrompt);
+					}
+					await this.agentSessionManager.waitForPendingMessages(sessionId);
+				}
+
+				if (!commentSink.hasPostedActivity()) {
+					await commentSink.postActivity(sessionId, {
+						type: AgentActivityContentType.Error,
+						body: "the agent produced no output",
+					});
+				}
+			}
 		} catch (error) {
-			log.error(`Error in prompt building/starting:`, error);
+			log.error(`Error running ${mode} comment session:`, error);
+			commentSink?.setDeferResponses(false);
+			if (commentSink && !commentSink.hasPostedActivity()) {
+				let message = error instanceof Error ? error.message : String(error);
+				if (
+					error instanceof WritablePublishError &&
+					error.unpushedRepos.length > 0
+				) {
+					message = `${message}\n\nThe unpushed commit is kept on the local branch \`${error.branch}\` in ${error.unpushedRepos.join(", ")}.`;
+				}
+				await commentSink
+					.postImmediateError(sessionId, message)
+					.catch(() => {});
+			}
 			throw error;
+		} finally {
+			await this.finishSessionRun(sessionId);
 		}
 	}
 
 	/**
-	 * Handle stop signal from prompted webhook
-	 * Branch 1 of agentSessionPrompted (see packages/CLAUDE.md)
-	 *
-	 * IMPORTANT: Stop signals do NOT require repository lookup.
-	 * The session must already exist (per CLAUDE.md), so we search
-	 * all agent session managers to find it.
+	 * Deliver a follow-up prompt (or stop / AskUserQuestion answer) to an
+	 * existing comment-thread session, recreating its disposable worktree from
+	 * `session.checkout` if it was removed after the previous run.
 	 */
-	private async handleStopSignal(
-		webhook: AgentSessionPromptedWebhook,
-	): Promise<void> {
-		const agentSessionId = webhook.agentSession.id;
-		const { issue } = webhook.agentSession;
-		const log = this.logger.withContext({ sessionId: agentSessionId });
+	async promptSession(request: PromptCommentSessionRequest): Promise<void> {
+		const {
+			sessionId,
+			workspaceId,
+			issue,
+			rootCommentId,
+			commentId,
+			prompt,
+			creator,
+		} = request;
 
-		log.info(
-			`Received stop signal for agent activity session ${agentSessionId}`,
-		);
+		// Stop request
+		if (/^\s*stop(\s+session|\s+working)?[\s.!?]*$/i.test(prompt)) {
+			await this.handleStopSignal(sessionId, issue.title, creator?.name);
+			return;
+		}
 
-		// Find the session in the single session manager
-		const foundSession = this.agentSessionManager.getSession(agentSessionId);
+		// Pending AskUserQuestion answer
+		if (this.askUserQuestionHandler.hasPendingQuestion(sessionId)) {
+			this.askUserQuestionHandler.handleUserResponse(sessionId, prompt);
+			return;
+		}
 
-		if (!foundSession) {
-			// Legacy recovery: session lost after restart/migration
-			// Post acknowledgment so the user doesn't see a hanging state
-			log.info(
-				`No session found for stop signal ${agentSessionId} (likely a legacy session after restart)`,
-			);
-
-			const issueTitle = issue?.title || "this issue";
-			await this.agentSessionManager.createResponseActivity(
-				agentSessionId,
-				`Stop signal received for ${issueTitle}. No active session was found (the session may have ended or the system was restarted). No further action is needed.`,
+		const session = this.agentSessionManager.getSession(sessionId);
+		if (!session) {
+			this.logger.warn(
+				`promptSession: no existing session found for ${sessionId}`,
 			);
 			return;
 		}
 
-		// Double-stop detection: two stop signals within 10s → full abort
+		// Ensure activity sink is attached (e.g. after a restart)
+		if (!this.agentSessionManager.getActivitySink(sessionId)) {
+			const commentSink = this.createCommentThreadSink(
+				workspaceId,
+				issue.id,
+				rootCommentId,
+			);
+			if (commentSink) {
+				this.agentSessionManager.setActivitySink(sessionId, commentSink);
+			}
+		}
+
+		// Resolve repositories owned by this session
+		let repositories: RepositoryConfig[] = session.repositories
+			.map((ctx) => this.repositories.get(ctx.repositoryId))
+			.filter((r): r is RepositoryConfig => Boolean(r));
+		if (repositories.length === 0) {
+			repositories = this.getCachedRepositories(issue.id) ?? [];
+		}
+		if (repositories.length === 0) {
+			const repoId = this.sessionRepositories.get(sessionId);
+			const repo = repoId ? this.repositories.get(repoId) : undefined;
+			if (repo) repositories = [repo];
+		}
+		if (repositories.length === 0) {
+			await this.agentSessionManager.createResponseActivity(
+				sessionId,
+				"I couldn't process your message because the session's repository configuration was lost. Please start a new thread.",
+			);
+			return;
+		}
+
+		const primaryRepo = repositories[0]!;
+		const accessResult = this.checkUserAccessForCreator(creator, primaryRepo);
+		if (!accessResult.allowed) {
+			this.logger.info(
+				`User ${accessResult.userName} blocked from prompting session: ${accessResult.reason}`,
+			);
+			await this.handleBlockedCommentUser(
+				workspaceId,
+				issue.id,
+				rootCommentId,
+				creator,
+				primaryRepo,
+			);
+			return;
+		}
+
+		const issueTracker = this.issueTrackers.get(workspaceId);
+		const fullIssue =
+			(await this.fetchFullIssueDetails(issue.id, workspaceId)) ?? issue;
+
+		// Recreate disposable worktree if removed after the previous run
+		const isCurrentlyRunning = session.agentRunner?.isRunning() || false;
+		if (session.checkout && !isCurrentlyRunning) {
+			const sessionKey =
+				session.sessionKey ||
+				rootCommentId.replace(/[^A-Za-z0-9._-]+/g, "").slice(0, 8) ||
+				"session";
+			try {
+				const { workspace } = await this.gitService.createSessionCheckout({
+					sessionKey,
+					issue: fullIssue,
+					repositories,
+					mode: session.checkout.mode,
+					existing: session.checkout,
+					globalSetupScript: this.config.global_setup_script,
+				});
+				session.workspace = workspace;
+				session.sessionKey = sessionKey;
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				this.logger.error(
+					`Failed to recreate session checkout for ${sessionId}: ${message}`,
+				);
+				await this.agentSessionManager.createErrorActivity(
+					sessionId,
+					`⚠️ Could not recreate repository checkout: ${message}`,
+				);
+				return;
+			}
+		}
+
+		// Download any new attachments from this comment
+		const attachmentsDir = this.getSessionAttachmentsDir(
+			fullIssue.identifier,
+			session.sessionKey ?? session.workspace.path,
+		);
+		await mkdir(attachmentsDir, { recursive: true });
+
+		let attachmentManifest = "";
+		let commentAuthor = creator?.name || creator?.email;
+		let commentTimestamp = request.createdAt;
+
+		if (issueTracker && commentId) {
+			try {
+				const comment = await issueTracker.fetchComment(commentId);
+				if (comment) {
+					const user = await comment.user;
+					commentAuthor =
+						user?.displayName || user?.name || user?.email || commentAuthor;
+					commentTimestamp = comment.createdAt
+						? comment.createdAt.toISOString()
+						: (commentTimestamp ?? new Date().toISOString());
+				}
+
+				const existingFiles = await readdir(attachmentsDir).catch(() => []);
+				const existingAttachmentCount = existingFiles.filter(
+					(file) => file.startsWith("attachment_") || file.startsWith("image_"),
+				).length;
+
+				const linearTokenForAttachments =
+					this.getLinearTokenForWorkspace(workspaceId);
+				const downloadResult = comment
+					? await this.downloadCommentAttachments(
+							comment.body,
+							attachmentsDir,
+							linearTokenForAttachments,
+							existingAttachmentCount,
+						)
+					: {
+							totalNewAttachments: 0,
+							newAttachmentMap: {},
+							newImageMap: {},
+							failedCount: 0,
+						};
+
+				if (downloadResult.totalNewAttachments > 0) {
+					attachmentManifest =
+						this.generateNewAttachmentManifest(downloadResult);
+				}
+			} catch (error) {
+				this.logger.error("Failed to fetch comments for attachments:", error);
+			}
+		}
+
+		try {
+			await this.handlePromptWithStreamingCheck(
+				session,
+				primaryRepo,
+				sessionId,
+				this.agentSessionManager,
+				prompt,
+				attachmentManifest,
+				false,
+				[],
+				"comment session follow-up",
+				workspaceId,
+				commentAuthor,
+				commentTimestamp,
+			);
+		} catch (error) {
+			this.logger.error(
+				`Failed to handle follow-up prompt for ${sessionId}:`,
+				error,
+			);
+		}
+	}
+
+	/**
+	 * Handle stop signal for an active session.
+	 */
+	private async handleStopSignal(
+		agentSessionId: string,
+		issueTitle?: string,
+		senderName?: string,
+	): Promise<void> {
+		const log = this.logger.withContext({ sessionId: agentSessionId });
+		log.info(`Received stop signal for session ${agentSessionId}`);
+
+		const foundSession = this.agentSessionManager.getSession(agentSessionId);
+		const title = issueTitle || foundSession?.issue?.title || "this issue";
+		const sender = senderName || "user";
+
+		if (!foundSession) {
+			log.info(`No session found for stop signal ${agentSessionId}`);
+			await this.agentSessionManager.createResponseActivity(
+				agentSessionId,
+				`Stop signal received for ${title}. No active session was found (the session may have ended or the system was restarted). No further action is needed.`,
+			);
+			return;
+		}
+
 		const now = Date.now();
 		const lastStop = this.lastStopTimeBySession.get(agentSessionId);
 		const isDoubleStop = lastStop !== undefined && now - lastStop < 10_000;
 		this.lastStopTimeBySession.set(agentSessionId, now);
 
 		const existingRunner = foundSession.agentRunner;
-		const issueTitle = issue?.title || "this issue";
-		const senderName = webhook.agentSession.creator?.name || "user";
-
-		// Only warm sessions can be safely interrupted without killing the
-		// underlying request. Non-warm sessions get a single-shot full stop —
-		// calling interrupt() on them surfaces a "Request was aborted" error
-		// from the SDK (see CYPACK-1145).
 		const supportsInterrupt = Boolean(
 			existingRunner?.interrupt && existingRunner?.isWarm?.(),
 		);
 
 		if (isDoubleStop || !supportsInterrupt) {
-			// Either a second stop within window, or a non-warm runner — full kill
 			this.agentSessionManager.requestSessionStop(agentSessionId);
 			if (existingRunner) {
 				existingRunner.stop();
@@ -3980,537 +3821,19 @@ ${taskSection}`;
 			await this.agentSessionManager.createResponseActivity(
 				agentSessionId,
 				isDoubleStop
-					? `I've fully stopped working on ${issueTitle}.\n\n**Stop Signal:** Received from ${senderName} (second stop)\n**Action Taken:** Session terminated`
-					: `I've stopped working on ${issueTitle}.\n\n**Stop Signal:** Received from ${senderName}\n**Action Taken:** Session terminated`,
+					? `I've fully stopped working on ${title}.\n\n**Stop Signal:** Received from ${sender} (second stop)\n**Action Taken:** Session terminated`
+					: `I've stopped working on ${title}.\n\n**Stop Signal:** Received from ${sender}\n**Action Taken:** Session terminated`,
 			);
 		} else {
-			// First stop on a warm session — interrupt current turn, keep session warm
 			await existingRunner!.interrupt!();
 			log.info(
 				`Interrupted current turn for session ${agentSessionId} (send stop again within 10s to fully terminate)`,
 			);
 			await this.agentSessionManager.createResponseActivity(
 				agentSessionId,
-				`Interrupted by ${senderName}\n**Tip:** Type and send "stop" within 10 seconds to fully terminate the session.`,
+				`Interrupted by ${sender}\n**Tip:** Type and send "stop" within 10 seconds to fully terminate the session.`,
 			);
 		}
-	}
-
-	/**
-	 * Handle repository selection response from prompted webhook
-	 * Branch 2 of agentSessionPrompted (see packages/CLAUDE.md)
-	 *
-	 * This method extracts the user's repository selection from their response,
-	 * or uses the fallback repository if their message doesn't match any option.
-	 * In both cases, the selected repository is cached for future use.
-	 */
-	private async handleRepositorySelectionResponse(
-		webhook: AgentSessionPromptedWebhook,
-	): Promise<void> {
-		const { agentSession, agentActivity, guidance } = webhook;
-		const commentBody = agentSession.comment?.body;
-		const agentSessionId = agentSession.id;
-		const log = this.logger.withContext({ sessionId: agentSessionId });
-
-		if (!agentActivity) {
-			log.warn("Cannot handle repository selection without agentActivity");
-			return;
-		}
-
-		if (!agentSession.issue) {
-			log.warn("Cannot handle repository selection without issue");
-			return;
-		}
-
-		const userMessage = agentActivity.content.body;
-
-		log.debug(`Processing repository selection response: "${userMessage}"`);
-
-		// Get the selected repository (or fallback)
-		const repository = await this.repositoryRouter.selectRepositoryFromResponse(
-			agentSessionId,
-			userMessage,
-		);
-
-		if (!repository) {
-			log.error(
-				`Failed to select repository for agent session ${agentSessionId}`,
-			);
-			return;
-		}
-
-		// Cache the selected repository for this issue as string[]
-		const issueId = agentSession.issue.id;
-		this.repositoryRouter
-			.getIssueRepositoryCache()
-			.set(issueId, [repository.id]);
-
-		log.debug(
-			`Initializing agent runner after repository selection: ${agentSession.issue.identifier} -> ${repository.name}`,
-		);
-
-		// The created webhook returned early to ask for a repository, so the
-		// parent-issue link has not been established yet for this session.
-		await this.linkChildSessionToParentIssueSession(
-			agentSessionId,
-			agentSession.issue,
-			webhook.organizationId,
-		);
-
-		// Initialize agent runner with the selected repository (wrapped in array)
-		// routingMethod="user-selected" will be included in the combined routing activity
-		// Use organizationId from webhook as the Linear-native workspace ID source
-		await this.initializeAgentRunner(
-			agentSession,
-			[repository],
-			webhook.organizationId,
-			guidance,
-			commentBody,
-			undefined,
-			"user-selected",
-		);
-	}
-
-	/**
-	 * Handle AskUserQuestion response from prompted webhook
-	 * Branch 2.5: User response to a question posed via AskUserQuestion tool
-	 *
-	 * @param webhook The prompted webhook containing user's response
-	 */
-	private async handleAskUserQuestionResponse(
-		webhook: AgentSessionPromptedWebhook,
-	): Promise<void> {
-		const { agentSession, agentActivity } = webhook;
-		const agentSessionId = agentSession.id;
-
-		if (!agentActivity) {
-			this.logger.warn(
-				"Cannot handle AskUserQuestion response without agentActivity",
-			);
-			// Resolve with a denial to unblock the waiting promise
-			this.askUserQuestionHandler.cancelPendingQuestion(
-				agentSessionId,
-				"No agent activity in webhook",
-			);
-			return;
-		}
-
-		// Extract the user's response from the activity body
-		const userResponse = agentActivity.content?.body || "";
-
-		this.logger.debug(
-			`Processing AskUserQuestion response for session ${agentSessionId}: "${userResponse}"`,
-		);
-
-		// Pass the response to the handler to resolve the waiting promise
-		const handled = this.askUserQuestionHandler.handleUserResponse(
-			agentSessionId,
-			userResponse,
-		);
-
-		if (!handled) {
-			this.logger.warn(
-				`AskUserQuestion response not handled for session ${agentSessionId} (no pending question)`,
-			);
-		} else {
-			this.logger.debug(
-				`AskUserQuestion response handled for session ${agentSessionId}`,
-			);
-		}
-	}
-
-	/**
-	 * Handle normal prompted activity (existing session continuation)
-	 * Branch 3 of agentSessionPrompted (see packages/CLAUDE.md)
-	 */
-	private async handleNormalPromptedActivity(
-		webhook: AgentSessionPromptedWebhook,
-		repositories: RepositoryConfig[],
-	): Promise<void> {
-		const repository = repositories[0]!;
-		const { agentSession } = webhook;
-		const sessionId = agentSession.id;
-		const { issue } = agentSession;
-		// Use organizationId from webhook as the Linear-native workspace ID source
-		const linearWorkspaceId = webhook.organizationId;
-
-		if (!issue) {
-			this.logger.warn("Cannot handle prompted activity without issue");
-			return;
-		}
-
-		if (!webhook.agentActivity) {
-			this.logger.warn("Cannot handle prompted activity without agentActivity");
-			return;
-		}
-
-		const commentId = webhook.agentActivity.sourceCommentId;
-
-		const agentSessionManager = this.agentSessionManager;
-
-		let session = agentSessionManager.getSession(sessionId);
-		let isNewSession = false;
-		let fullIssue: Issue | null = null;
-
-		if (!session) {
-			this.logger.debug(
-				`No existing session found for agent activity session ${sessionId}, creating new session`,
-			);
-			isNewSession = true;
-
-			// Post instant acknowledgment for new session creation
-			await this.postInstantPromptedAcknowledgment(
-				sessionId,
-				linearWorkspaceId,
-				false,
-			);
-
-			// Create the session using the shared method with all repositories
-			const sessionData = await this.createCyrusAgentSession(
-				sessionId,
-				issue,
-				repositories,
-				agentSessionManager,
-				linearWorkspaceId,
-			);
-
-			// Destructure session data for new session
-			fullIssue = sessionData.fullIssue;
-			session = sessionData.session;
-
-			this.logger.debug(`Created new session ${sessionId} (prompted webhook)`);
-
-			// Save state and emit events for new session
-			await this.savePersistedState();
-			// Emit events using full issue (core Issue type)
-			this.emit("session:started", fullIssue.id, fullIssue, repository.id);
-			this.config.handlers?.onSessionStart?.(
-				fullIssue.id,
-				fullIssue,
-				repository.id,
-			);
-		} else {
-			this.logger.debug(
-				`Found existing session ${sessionId} for new user prompt`,
-			);
-
-			// Post instant acknowledgment for existing session BEFORE any async work
-			// Check if runner is currently running (streaming is Claude-specific, use isRunning for both)
-			const isCurrentlyStreaming = session?.agentRunner?.isRunning() || false;
-
-			await this.postInstantPromptedAcknowledgment(
-				sessionId,
-				linearWorkspaceId,
-				isCurrentlyStreaming,
-			);
-
-			// Need to fetch full issue for routing context
-			const issueTracker = this.issueTrackers.get(linearWorkspaceId);
-			if (issueTracker) {
-				try {
-					fullIssue = await issueTracker.fetchIssue(issue.id);
-				} catch (error) {
-					this.logger.warn(
-						`Failed to fetch full issue for routing: ${issue.id}`,
-						error,
-					);
-					// Continue with degraded routing context
-				}
-			}
-		}
-
-		// Note: Streaming check happens later in handlePromptWithStreamingCheck
-		// after attachments are processed
-
-		// Ensure session is not null after creation/retrieval
-		if (!session) {
-			throw new Error(
-				`Failed to get or create session for agent activity session ${sessionId}`,
-			);
-		}
-
-		// Acknowledgment already posted above for both new and existing sessions
-		// (before any async routing work to ensure instant user feedback)
-
-		// Get issue tracker using workspace ID from webhook context
-		const issueTracker = this.issueTrackers.get(linearWorkspaceId);
-		if (!issueTracker) {
-			this.logger.error(
-				"Unexpected: There was no IssueTrackerService for workspace",
-				linearWorkspaceId,
-			);
-			return;
-		}
-
-		// Always set up attachments directory, even if no attachments in current comment
-		const workspaceFolderName = basename(session.workspace.path);
-		const attachmentsDir = join(
-			this.cyrusHome,
-			workspaceFolderName,
-			"attachments",
-		);
-		// Ensure directory exists
-		await mkdir(attachmentsDir, { recursive: true });
-
-		let attachmentManifest = "";
-		let commentAuthor: string | undefined;
-		let commentTimestamp: string | undefined;
-
-		if (!commentId) {
-			this.logger.warn("No comment ID provided for attachment handling");
-		}
-
-		try {
-			const comment = commentId
-				? await issueTracker.fetchComment(commentId)
-				: null;
-
-			// Extract comment metadata for multi-player context
-			if (comment) {
-				const user = await comment.user;
-				commentAuthor =
-					user?.displayName || user?.name || user?.email || "Unknown";
-				commentTimestamp = comment.createdAt
-					? comment.createdAt.toISOString()
-					: new Date().toISOString();
-			}
-
-			// Count existing attachments
-			const existingFiles = await readdir(attachmentsDir).catch(() => []);
-			const existingAttachmentCount = existingFiles.filter(
-				(file) => file.startsWith("attachment_") || file.startsWith("image_"),
-			).length;
-
-			// Download new attachments from the comment
-			const linearTokenForAttachments =
-				this.getLinearTokenForWorkspace(linearWorkspaceId);
-			const downloadResult = comment
-				? await this.downloadCommentAttachments(
-						comment.body,
-						attachmentsDir,
-						linearTokenForAttachments,
-						existingAttachmentCount,
-					)
-				: {
-						totalNewAttachments: 0,
-						newAttachmentMap: {},
-						newImageMap: {},
-						failedCount: 0,
-					};
-
-			if (downloadResult.totalNewAttachments > 0) {
-				attachmentManifest = this.generateNewAttachmentManifest(downloadResult);
-			}
-		} catch (error) {
-			this.logger.error("Failed to fetch comments for attachments:", error);
-		}
-
-		const promptBody = webhook.agentActivity.content.body;
-
-		// Use centralized streaming check and routing logic
-		try {
-			await this.handlePromptWithStreamingCheck(
-				session,
-				repository,
-				sessionId,
-				agentSessionManager,
-				promptBody,
-				attachmentManifest,
-				isNewSession,
-				[], // No additional allowed directories for regular continuation
-				`prompted webhook (${isNewSession ? "new" : "existing"} session)`,
-				linearWorkspaceId,
-				commentAuthor,
-				commentTimestamp,
-			);
-		} catch (error) {
-			this.logger.error("Failed to handle prompted webhook:", error);
-		}
-	}
-
-	/**
-	 * Handle user-prompted agent activity webhook
-	 * Implements three-branch architecture from packages/CLAUDE.md:
-	 *   1. Stop signal - terminate existing runner
-	 *   2. Repository selection response - initialize Claude runner for first time
-	 *   3. Normal prompted activity - continue existing session or create new one
-	 *
-	 * @param webhook The prompted webhook containing user's message
-	 */
-	private async handleUserPromptedAgentActivity(
-		webhook: AgentSessionPromptedWebhook,
-	): Promise<void> {
-		const agentSessionId = webhook.agentSession.id;
-		const activityBody = webhook.agentActivity?.content?.body || "";
-		const signal = (webhook.agentActivity as any)?.signal;
-		const isTextStopRequest = /^\s*stop(\s+session|\s+working)?[\s.!?]*$/i.test(
-			activityBody,
-		);
-
-		// Branch 1: Handle stop signal (checked FIRST, before any routing work)
-		// Per CLAUDE.md: "an agentSession MUST already exist" for stop signals
-		// IMPORTANT: Stop signals do NOT require repository lookup
-		if (signal === "stop" || isTextStopRequest) {
-			await this.handleStopSignal(webhook);
-			return;
-		}
-
-		// Branch 1.5: Handle re-prompt for parked (blocked-by) sessions
-		// When a user re-prompts and the session is parked, re-check blocking status.
-		// If blockers are resolved, wake the session immediately.
-		const issueIdForParkedCheck = webhook.agentSession?.issue?.id;
-		if (
-			issueIdForParkedCheck &&
-			this.parkedSessions.has(issueIdForParkedCheck)
-		) {
-			await this.handleParkedSessionReprompt(webhook, issueIdForParkedCheck);
-			return;
-		}
-
-		// Branch 2: Handle repository selection response
-		// This is the first Claude runner initialization after user selects a repository.
-		// The selection handler extracts the choice from the response (or uses fallback)
-		// and caches the repository for future use.
-		if (this.repositoryRouter.hasPendingSelection(agentSessionId)) {
-			await this.handleRepositorySelectionResponse(webhook);
-			return;
-		}
-
-		// Branch 2.5: Handle AskUserQuestion response
-		// This handles responses to questions posed via the AskUserQuestion tool.
-		// The response is passed to the pending promise resolver.
-		if (this.askUserQuestionHandler.hasPendingQuestion(agentSessionId)) {
-			await this.handleAskUserQuestionResponse(webhook);
-			return;
-		}
-
-		// Branch 3: Handle normal prompted activity (existing session continuation)
-		// Per CLAUDE.md: "an agentSession MUST exist and a repository MUST already
-		// be associated with the Linear issue. The repository will be retrieved from
-		// the issue-to-repository cache - no new routing logic is performed."
-		const issueId = webhook.agentSession?.issue?.id;
-		if (!issueId) {
-			this.logger.error(
-				`No issue ID found in prompted webhook ${agentSessionId}`,
-			);
-			return;
-		}
-
-		// Resolve ALL cached repositories for this issue (not just the first).
-		// Multi-repo sessions need the full set for workspace recreation.
-		let repositories = this.getCachedRepositories(issueId);
-		if (!repositories || repositories.length === 0) {
-			// Fallback: attempt to recover repository for legacy/restarted sessions
-			this.logger.info(
-				`No cached repository for prompted webhook ${agentSessionId}, attempting fallback resolution`,
-			);
-
-			// First, check if the session manager already has this session
-			const session = this.agentSessionManager.getSession(agentSessionId);
-			if (session) {
-				const repoId = this.sessionRepositories.get(agentSessionId);
-				if (repoId) {
-					const repo = this.repositories.get(repoId) ?? null;
-					if (repo) {
-						repositories = [repo];
-						this.repositoryRouter
-							.getIssueRepositoryCache()
-							.set(issueId, [repoId]);
-						this.logger.info(
-							`Recovered repository ${repoId} for issue ${issueId} from session manager`,
-						);
-					}
-				}
-			}
-
-			// Second fallback: re-route via repository router
-			if (!repositories || repositories.length === 0) {
-				try {
-					const repos = Array.from(this.repositories.values());
-					const routingResult =
-						await this.repositoryRouter.determineRepositoryForWebhook(
-							webhook,
-							repos,
-						);
-
-					if (routingResult.type === "selected") {
-						repositories = routingResult.repositories;
-						this.repositoryRouter.getIssueRepositoryCache().set(
-							issueId,
-							routingResult.repositories.map((r) => r.id),
-						);
-						this.logger.info(
-							`Recovered repositories [${repositories.map((r) => r.name).join(", ")}] for issue ${issueId} via fallback routing (${routingResult.routingMethod})`,
-						);
-					}
-				} catch (error) {
-					this.logger.warn(
-						`Fallback repository routing failed for prompted webhook ${agentSessionId}`,
-						error,
-					);
-				}
-			}
-
-			if (!repositories || repositories.length === 0) {
-				// All recovery attempts failed - post visible feedback
-				await this.agentSessionManager.createResponseActivity(
-					agentSessionId,
-					"I couldn't process your message because the session configuration was lost. Please create a new session by mentioning me (@cyrus) in a new comment with your prompt.",
-				);
-				this.logger.warn(
-					`Failed to recover repository for prompted webhook ${agentSessionId} - all fallback methods exhausted`,
-				);
-				return;
-			}
-		}
-
-		// User access control check for mid-session prompts (use primary repo)
-		const primaryRepo = repositories[0]!;
-		const accessResult = this.checkUserAccess(webhook, primaryRepo);
-		if (!accessResult.allowed) {
-			this.logger.info(
-				`User ${accessResult.userName} blocked from prompting: ${accessResult.reason}`,
-			);
-			await this.handleBlockedUser(webhook, primaryRepo, accessResult.reason);
-			return;
-		}
-
-		await this.handleNormalPromptedActivity(webhook, repositories);
-	}
-
-	/**
-	 * Handle issue unassignment
-	 * @param issue Linear issue object from webhook data
-	 * @param linearWorkspaceId Linear workspace ID (from webhook.organizationId)
-	 */
-	private async handleIssueUnassigned(
-		issue: WebhookIssue,
-		linearWorkspaceId: string,
-	): Promise<void> {
-		const sessions = this.agentSessionManager.getSessionsByIssueId(issue.id);
-		const activeThreadCount = sessions.length;
-
-		// Stop all agent runners for this issue
-		for (const session of sessions) {
-			this.logger.info(`Stopping agent runner for issue ${issue.identifier}`);
-			this.agentSessionManager.requestSessionStop(session.id);
-			session.agentRunner?.stop();
-		}
-
-		// Post ONE farewell comment on the issue (not in any thread) if there were active sessions
-		if (activeThreadCount > 0) {
-			await this.postComment(
-				issue.id,
-				"I've been unassigned and am stopping work now.",
-				linearWorkspaceId,
-				// No parentId - post as a new comment on the issue
-			);
-		}
-
-		// Emit events
-		this.logger.info(
-			`Stopped ${activeThreadCount} sessions for unassigned issue ${issue.identifier}`,
-		);
 	}
 
 	/**
@@ -4647,7 +3970,17 @@ ${taskSection}`;
 			case "codex":
 				return new CodexRunner({
 					...config,
-					sandbox: this.config.codexSandboxMode ?? "workspace-write",
+					sandbox:
+						(
+							config as {
+								sandbox?:
+									| "read-only"
+									| "workspace-write"
+									| "danger-full-access";
+							}
+						).sandbox ??
+						this.config.codexSandboxMode ??
+						"workspace-write",
 				});
 			case "cursor":
 				return new CursorRunner(config);
@@ -4668,12 +4001,7 @@ ${taskSection}`;
 		| {
 				prompt: string;
 				version?: string;
-				type?:
-					| "debugger"
-					| "builder"
-					| "scoper"
-					| "orchestrator"
-					| "graphite-orchestrator";
+				type?: "debugger" | "builder" | "scoper" | "orchestrator";
 		  }
 		| undefined
 	> {
@@ -4766,136 +4094,6 @@ ${taskSection}`;
 	getOAuthCallbackUrl(): string {
 		return this.sharedApplicationServer.getOAuthCallbackUrl();
 	}
-
-	/**
-	 * Move issue to started state when assigned
-	 * @param issue Full Linear issue object from Linear SDK
-	 * @param linearWorkspaceId Workspace ID for issue tracker lookup
-	 */
-
-	private async moveIssueToStartedState(
-		issue: Issue,
-		linearWorkspaceId: string,
-	): Promise<void> {
-		try {
-			const issueTracker = this.issueTrackers.get(linearWorkspaceId);
-			if (!issueTracker) {
-				this.logger.warn(
-					`No issue tracker found for workspace ${linearWorkspaceId}, skipping state update`,
-				);
-				return;
-			}
-
-			// Check if issue is already in a started state
-			const currentState = await issue.state;
-			if (currentState?.type === "started") {
-				this.logger.debug(
-					`Issue ${issue.identifier} is already in started state (${currentState.name})`,
-				);
-				return;
-			}
-
-			// Get team for the issue
-			const team = await issue.team;
-			if (!team) {
-				this.logger.warn(
-					`No team found for issue ${issue.identifier}, skipping state update`,
-				);
-				return;
-			}
-
-			// Get available workflow states for the issue's team
-			const teamStates = await issueTracker.fetchWorkflowStates(team.id);
-
-			const states = teamStates;
-
-			// Find all states with type "started" and pick the one with lowest position
-			// This ensures we pick "In Progress" over "In Review" when both have type "started"
-			// Linear uses standardized state types: triage, backlog, unstarted, started, completed, canceled
-			const startedStates = states.nodes.filter(
-				(state) => state.type === "started",
-			);
-			const startedState = startedStates.sort(
-				(a, b) => a.position - b.position,
-			)[0];
-
-			if (!startedState) {
-				throw new Error(
-					'Could not find a state with type "started" for this team',
-				);
-			}
-
-			// Update the issue state
-			this.logger.debug(
-				`Moving issue ${issue.identifier} to started state: ${startedState.name}`,
-			);
-			if (!issue.id) {
-				this.logger.warn(
-					`Issue ${issue.identifier} has no ID, skipping state update`,
-				);
-				return;
-			}
-
-			await issueTracker.updateIssue(issue.id, {
-				stateId: startedState.id,
-			});
-
-			this.logger.debug(
-				`✅ Successfully moved issue ${issue.identifier} to ${startedState.name} state`,
-			);
-		} catch (error) {
-			this.logger.error(
-				`Failed to move issue ${issue.identifier} to started state:`,
-				error,
-			);
-			// Don't throw - we don't want to fail the entire assignment process due to state update failure
-		}
-	}
-
-	/**
-	 * Post initial comment when assigned to issue
-	 */
-	// private async postInitialComment(issueId: string, repositoryId: string): Promise<void> {
-	//   const body = "I'm getting started right away."
-	//   // Get the issue tracker for this repository
-	//   const issueTracker = this.issueTrackers.get(repositoryId)
-	//   if (!issueTracker) {
-	//     throw new Error(`No issue tracker found for repository ${repositoryId}`)
-	//   }
-	//   const commentData = {
-
-	//     body
-	//   }
-	//   await issueTracker.createComment(commentData)
-	// }
-
-	/**
-	 * Post a comment to Linear
-	 */
-	private async postComment(
-		issueId: string,
-		body: string,
-		linearWorkspaceId: string,
-		parentId?: string,
-	): Promise<void> {
-		return this.activityPoster.postComment(
-			issueId,
-			body,
-			linearWorkspaceId,
-			parentId,
-		);
-	}
-
-	/**
-	 * Format todos as Linear checklist markdown
-	 */
-	// private formatTodosAsChecklist(todos: Array<{id: string, content: string, status: string, priority: string}>): string {
-	//   return todos.map(todo => {
-	//     const checkbox = todo.status === 'completed' ? '[x]' : '[ ]'
-	//     const statusEmoji = todo.status === 'in_progress' ? ' 🔄' : ''
-	//     return `- ${checkbox} ${todo.content}${statusEmoji}`
-	//   }).join('\n')
-	// }
 
 	/**
 	 * Download attachments from Linear issue
@@ -5098,86 +4296,6 @@ ${taskSection}`;
 		console.log(
 			`[EdgeWorker] Parent-child mapping registered in GlobalSessionRegistry`,
 		);
-	}
-
-	/**
-	 * Link a newly created agent session to the most recent Cyrus session on its
-	 * parent issue, so that when this (child) session completes, the parent
-	 * session is resumed with the child's result.
-	 *
-	 * Parent-child *issue* relationships are the channel for child completion
-	 * messages. Any issue whose parent has a Cyrus session is linked, regardless
-	 * of whether that parent session is currently running: an orchestrator that
-	 * has halted to wait for its sub-issue has status "complete" and is exactly
-	 * the parent that must be woken, so this deliberately does not filter to
-	 * active sessions. The resume path handles both a still-running parent
-	 * (streams the message in) and an exited one (resumes from its stored
-	 * runner session id).
-	 *
-	 * This replaces the mapping that used to be established by the removed
-	 * `linear_agent_session_create*` cyrus-tools. Linear delegation creates
-	 * exactly one session per issue, so deriving the link from the issue
-	 * hierarchy does not reintroduce concurrent child sessions on one issue.
-	 *
-	 * Never throws: a failed lookup only means the parent is not notified.
-	 */
-	private async linkChildSessionToParentIssueSession(
-		agentSessionId: string,
-		issue: { id: string; identifier: string } | null | undefined,
-		linearWorkspaceId: string,
-	): Promise<void> {
-		if (!issue) {
-			return;
-		}
-
-		// Already mapped (e.g. restored from persisted state) — leave it alone.
-		if (this.globalSessionRegistry.getParentSessionId(agentSessionId)) {
-			return;
-		}
-
-		const log = this.logger.withContext({
-			sessionId: agentSessionId,
-			issueIdentifier: issue.identifier,
-		});
-
-		try {
-			// The webhook's issue payload does not carry the parent, so fetch it.
-			const fullIssue = await this.fetchFullIssueDetails(
-				issue.id,
-				linearWorkspaceId,
-			);
-			const parentIssue = await fullIssue?.parent;
-			const parentIssueId = parentIssue?.id;
-			if (!parentIssueId) {
-				return;
-			}
-
-			const parentSessions =
-				this.agentSessionManager.getSessionsByIssueId(parentIssueId);
-			if (parentSessions.length === 0) {
-				log.debug(
-					`Parent issue ${parentIssueId} has no Cyrus session; no parent callback will be sent`,
-				);
-				return;
-			}
-
-			const parentSession = parentSessions.reduce((latest, candidate) =>
-				candidate.updatedAt > latest.updatedAt ? candidate : latest,
-			);
-
-			this.globalSessionRegistry.setParentSession(
-				agentSessionId,
-				parentSession.id,
-			);
-			log.info(
-				`Linked to parent session ${parentSession.id} via parent issue ${parentIssueId}; parent will be resumed when this session completes`,
-			);
-		} catch (error) {
-			log.warn(
-				`Failed to link session to a parent issue session; continuing without parent callback`,
-				error,
-			);
-		}
 	}
 
 	private async handleFeedbackDeliveryToChildSession(
@@ -5695,6 +4813,7 @@ ${input.userComment}
 		 * Defaults to `"linear"` (the pre-platform-aware behavior).
 		 */
 		sessionPlatform: "linear" | "github" = "linear",
+		sessionMode?: SessionMode,
 	): Promise<{ config: AgentRunnerConfig; runnerType: RunnerType }> {
 		const log = this.logger.withContext({
 			sessionId,
@@ -5714,6 +4833,27 @@ ${input.userComment}
 				plugins,
 				resolvedSkillContext,
 			);
+
+		const effectiveSessionMode = sessionMode ?? session.checkout?.mode;
+		const hiddenEnv =
+			effectiveSessionMode === "writable"
+				? await buildHiddenEnv(this.cyrusHome)
+				: undefined;
+		const gitMetadataDirectories =
+			effectiveSessionMode === "writable"
+				? [
+						...new Set([
+							...this.gitService.getGitMetadataDirectoriesForWorkspace(
+								session.workspace,
+							),
+							...(session.repositories ?? [])
+								.map((ctx) => this.repositories.get(ctx.repositoryId))
+								.filter((r): r is RepositoryConfig => Boolean(r))
+								.map((r) => join(r.repositoryPath, ".git")),
+							join(repository.repositoryPath, ".git"),
+						]),
+					]
+				: undefined;
 
 		const result = this.runnerConfigBuilder.buildIssueConfig({
 			session,
@@ -5749,6 +4889,9 @@ ${input.userComment}
 			githubToken: repository.githubUrl
 				? this.githubTokenStore.getTokenForRepoUrl(repository.githubUrl)
 				: undefined,
+			sessionMode: effectiveSessionMode,
+			hiddenEnv,
+			gitMetadataDirectories,
 			logger: log,
 			plugins,
 			opencodeGlobalConfig: this.config.opencode?.config,
@@ -5814,16 +4957,13 @@ ${input.userComment}
 	 */
 	private buildDisallowedTools(
 		repositories: RepositoryConfig | RepositoryConfig[],
-		promptType?:
-			| "debugger"
-			| "builder"
-			| "scoper"
-			| "orchestrator"
-			| "graphite-orchestrator",
+		promptType?: "debugger" | "builder" | "scoper" | "orchestrator",
+		sessionMode?: SessionMode,
 	): string[] {
 		return this.toolPermissionResolver.buildDisallowedTools(
 			repositories,
 			promptType,
+			sessionMode,
 		);
 	}
 
@@ -5833,16 +4973,13 @@ ${input.userComment}
 	 */
 	private buildAllowedTools(
 		repositories: RepositoryConfig | RepositoryConfig[],
-		promptType?:
-			| "debugger"
-			| "builder"
-			| "scoper"
-			| "orchestrator"
-			| "graphite-orchestrator",
+		promptType?: "debugger" | "builder" | "scoper" | "orchestrator",
+		sessionMode?: SessionMode,
 	): string[] {
 		return this.toolPermissionResolver.buildAllowedTools(
 			repositories,
 			promptType,
+			sessionMode,
 		);
 	}
 
@@ -5866,11 +5003,10 @@ ${input.userComment}
 	 * @param repository The repository configuration
 	 * @returns Access check result with allowed status and user name
 	 */
-	private checkUserAccess(
-		webhook: AgentSessionCreatedWebhook | AgentSessionPromptedWebhook,
+	private checkUserAccessForCreator(
+		creator: CommentSessionCreator | undefined,
 		repository: RepositoryConfig,
 	): { allowed: true } | { allowed: false; reason: string; userName: string } {
-		const creator = webhook.agentSession.creator;
 		const userId = creator?.id;
 		const userEmail = creator?.email;
 		const userName = creator?.name || userId || "Unknown";
@@ -5888,52 +5024,35 @@ ${input.userComment}
 	}
 
 	/**
-	 * Handle blocked user according to configured behavior.
-	 * Posts a response activity to end the session.
-	 * @param webhook The webhook that triggered the blocked access
-	 * @param repository The repository configuration
-	 * @param _reason The reason for blocking (for logging)
+	 * Handle blocked user according to configured behavior by posting a reply
+	 * in the originating comment thread when behavior is "comment".
 	 */
-	private async handleBlockedUser(
-		webhook: AgentSessionCreatedWebhook | AgentSessionPromptedWebhook,
+	private async handleBlockedCommentUser(
+		workspaceId: string,
+		issueId: string,
+		rootCommentId: string | undefined,
+		creator: CommentSessionCreator | undefined,
 		repository: RepositoryConfig,
-		_reason: string,
 	): Promise<void> {
-		// Use organizationId from webhook as the Linear-native workspace ID source
-		const issueTracker = this.issueTrackers.get(webhook.organizationId);
-		const agentSessionId = webhook.agentSession.id;
+		const issueTracker = this.issueTrackers.get(workspaceId);
 		const behavior = this.userAccessControl.getBlockBehavior(repository.id);
 
-		if (!issueTracker) {
+		if (!issueTracker || behavior !== "comment") {
 			return;
 		}
 
-		if (behavior === "comment") {
-			// Get user info for templating
-			const creator = webhook.agentSession.creator;
-			const userName = creator?.name || "User";
-			const userId = creator?.id || "";
+		const userName = creator?.name || "User";
+		const userId = creator?.id || "";
 
-			// Get the message template and replace variables
-			// Supported variables:
-			// - {{userName}} - The user's display name
-			// - {{userId}} - The user's Linear ID
-			let message = this.userAccessControl.getBlockMessage(repository.id);
-			message = message
-				.replace(/\{\{userName\}\}/g, userName)
-				.replace(/\{\{userId\}\}/g, userId);
+		let message = this.userAccessControl.getBlockMessage(repository.id);
+		message = message
+			.replace(/\{\{userName\}\}/g, userName)
+			.replace(/\{\{userId\}\}/g, userId);
 
-			await this.postActivityDirect(
-				issueTracker,
-				{
-					agentSessionId,
-					content: { type: "response", body: message },
-				},
-				"blocked user message",
-			);
-		}
-		// For "silent" behavior, we don't post any activity.
-		// The session will remain in "Working" state until manually stopped or timed out.
+		await issueTracker.createComment(issueId, {
+			body: message,
+			parentId: rootCommentId,
+		});
 	}
 
 	/**
@@ -6144,11 +5263,18 @@ ${input.userComment}
 			this.repositoryRouter.getIssueRepositoryCache().entries(),
 		);
 
+		const commentThreadToSession = Object.fromEntries(
+			this.commentThreadToSession.entries(),
+		);
+		const prToSession = Object.fromEntries(this.prToSession.entries());
+
 		return {
 			agentSessions: serializedState.sessions,
 			agentSessionEntries: serializedState.entries,
 			childToParentAgentSession,
 			issueRepositoryCache,
+			commentThreadToSession,
+			prToSession,
 		};
 	}
 
@@ -6156,6 +5282,19 @@ ${input.userComment}
 	 * Restore EdgeWorker mappings from serialized state (v4.0 flat format)
 	 */
 	public restoreMappings(state: SerializableEdgeWorkerState): void {
+		if (state.commentThreadToSession) {
+			for (const [rootCommentId, sessionId] of Object.entries(
+				state.commentThreadToSession,
+			)) {
+				this.commentThreadToSession.set(rootCommentId, sessionId);
+			}
+		}
+		if (state.prToSession) {
+			for (const [prKey, sessionId] of Object.entries(state.prToSession)) {
+				this.prToSession.set(prKey.toLowerCase(), sessionId);
+			}
+		}
+
 		// Restore Agent Session state from flat format
 		if (state.agentSessions && state.agentSessionEntries) {
 			this.agentSessionManager.restoreState(
@@ -6163,29 +5302,49 @@ ${input.userComment}
 				state.agentSessionEntries,
 			);
 
-			// Rebuild session-to-repo mapping from issueRepositoryCache
-			// For each restored session, look up its issue in the cache to find the repo
-			if (state.issueRepositoryCache) {
-				for (const [sessionId, session] of Object.entries(
-					state.agentSessions,
-				)) {
-					const issueId =
-						(session as any).issueContext?.issueId ?? (session as any).issueId;
-					if (issueId && state.issueRepositoryCache[issueId]) {
-						const cachedRepoIds = state.issueRepositoryCache[issueId];
-						// Use first repo ID for session-to-repo mapping (primary repo)
-						const repoId = cachedRepoIds[0];
-						if (repoId) {
-							this.sessionRepositories.set(sessionId, repoId);
-							// Also register the activity sink for this restored session
-							const activitySink = this.getActivitySinkForRepo(repoId);
-							if (activitySink) {
-								this.agentSessionManager.setActivitySink(
-									sessionId,
-									activitySink,
-								);
-							}
+			// Rebuild session-to-repo mapping and activity sinks for restored sessions
+			for (const [sessionId, session] of Object.entries(state.agentSessions)) {
+				const issueId =
+					(session as any).issueContext?.issueId ?? (session as any).issueId;
+				const repoId =
+					session.repositories?.[0]?.repositoryId ??
+					(issueId ? state.issueRepositoryCache?.[issueId]?.[0] : undefined);
+				if (repoId) {
+					this.sessionRepositories.set(sessionId, repoId);
+				}
+
+				if (session.openedPrs) {
+					for (const pr of Object.values(session.openedPrs)) {
+						const key = normalizePrKey(pr.slug, pr.prNumber);
+						if (!this.prToSession.has(key)) {
+							this.prToSession.set(key, sessionId);
 						}
+					}
+				}
+
+				if (session.commentThread?.rootCommentId) {
+					if (
+						!this.commentThreadToSession.has(
+							session.commentThread.rootCommentId,
+						)
+					) {
+						this.commentThreadToSession.set(
+							session.commentThread.rootCommentId,
+							sessionId,
+						);
+					}
+					const commentSink = this.createCommentThreadSink(
+						session.commentThread.workspaceId,
+						session.commentThread.issueId,
+						session.commentThread.rootCommentId,
+					);
+					if (commentSink) {
+						this.agentSessionManager.setActivitySink(sessionId, commentSink);
+					}
+				} else if (!session.commentThread && repoId) {
+					const activitySink = this.getActivitySinkForRepo(repoId);
+					if (activitySink) {
+						this.agentSessionManager.setActivitySink(sessionId, activitySink);
 					}
 				}
 			}
@@ -6237,22 +5396,6 @@ ${input.userComment}
 		return this.activityPoster.postActivityDirect(issueTracker, input, label);
 	}
 
-	/**
-	 * Post instant acknowledgment thought when agent session is created
-	 */
-	private async postInstantAcknowledgment(
-		sessionId: string,
-		linearWorkspaceId: string,
-	): Promise<void> {
-		return this.activityPoster.postInstantAcknowledgment(
-			sessionId,
-			linearWorkspaceId,
-		);
-	}
-
-	/**
-	 * Post parent resume acknowledgment thought when parent session is resumed from child
-	 */
 	private async postParentResumeAcknowledgment(
 		sessionId: string,
 		linearWorkspaceId: string,
@@ -6260,23 +5403,6 @@ ${input.userComment}
 		return this.activityPoster.postParentResumeAcknowledgment(
 			sessionId,
 			linearWorkspaceId,
-		);
-	}
-
-	/**
-	 * Post combined routing activity showing repos selected + base branches resolved
-	 */
-	private async postRoutingActivity(
-		sessionId: string,
-		linearWorkspaceId: string,
-		repoLines: string[],
-		routingMethod?: string,
-	): Promise<void> {
-		return this.activityPoster.postRoutingActivity(
-			sessionId,
-			linearWorkspaceId,
-			repoLines,
-			routingMethod,
 		);
 	}
 
@@ -6366,23 +5492,6 @@ ${input.userComment}
 		);
 
 		return false; // Session was resumed
-	}
-
-	/**
-	 * Post thought about system prompt selection based on labels
-	 */
-	private async postSystemPromptSelectionThought(
-		sessionId: string,
-		labels: string[],
-		linearWorkspaceId: string,
-		repositoryId: string,
-	): Promise<void> {
-		return this.activityPoster.postSystemPromptSelectionThought(
-			sessionId,
-			labels,
-			linearWorkspaceId,
-			repositoryId,
-		);
 	}
 
 	/**
@@ -6483,6 +5592,11 @@ ${input.userComment}
 				!hasOpenCodeSession);
 
 		// Fetch system prompt based on labels
+		const sessionMode = session.checkout?.mode;
+		const sessionRepos = (session.repositories ?? [])
+			.map((ctx) => this.repositories.get(ctx.repositoryId))
+			.filter((r): r is RepositoryConfig => Boolean(r));
+		const reposForTools = sessionRepos.length > 0 ? sessionRepos : [repository];
 
 		const systemPromptResult = await this.determineSystemPromptFromLabels(
 			labels,
@@ -6492,22 +5606,28 @@ ${input.userComment}
 		const promptType = systemPromptResult?.type;
 
 		// Build allowed and disallowed tools lists
-		const allowedTools = this.buildAllowedTools(repository, promptType);
-		const disallowedTools = this.buildDisallowedTools(repository, promptType);
+		const allowedTools = this.buildAllowedTools(
+			reposForTools,
+			promptType,
+			sessionMode,
+		);
+		const disallowedTools = this.buildDisallowedTools(
+			reposForTools,
+			promptType,
+			sessionMode,
+		);
 
 		// Set up attachments directory
-		const workspaceFolderName = basename(session.workspace.path);
-		const attachmentsDir = join(
-			this.cyrusHome,
-			workspaceFolderName,
-			"attachments",
+		const attachmentsDir = this.getSessionAttachmentsDir(
+			fullIssue.identifier,
+			session.sessionKey ?? session.workspace.path,
 		);
 		await mkdir(attachmentsDir, { recursive: true });
 
 		const allowedDirectories = [
 			...new Set([
 				attachmentsDir,
-				repository.repositoryPath,
+				...reposForTools.map((r) => r.repositoryPath),
 				...additionalAllowedDirectories,
 				...this.gitService.getGitMetadataDirectoriesForWorkspace(
 					session.workspace,
@@ -6549,6 +5669,8 @@ ${input.userComment}
 				maxTurns, // Pass maxTurns if specified
 				resolvedWorkspaceId,
 				this.buildSkillSessionContext(repository, fullIssue, session),
+				"linear",
+				sessionMode,
 			);
 
 		// Create the appropriate runner based on session state
@@ -6572,32 +5694,79 @@ ${input.userComment}
 			commentTimestamp,
 		);
 
+		const sink = agentSessionManager.getActivitySink(sessionId);
+		const commentSink =
+			sink instanceof CommentThreadActivitySink ? sink : undefined;
+		const shouldPublishWritable = Boolean(
+			session.checkout?.mode === "writable" &&
+				this.gitHubAppTokenProvider &&
+				commentSink,
+		);
+
 		// Start session - use streaming mode if supported for ability to add messages later
 		try {
+			if (shouldPublishWritable && commentSink) {
+				commentSink.setDeferResponses(true);
+			}
 			if (runner.supportsStreamingInput && runner.startStreaming) {
 				await runner.startStreaming(fullPrompt);
 			} else {
 				await runner.start(fullPrompt);
 			}
+			if (
+				shouldPublishWritable &&
+				commentSink &&
+				session.checkout?.mode === "writable" &&
+				this.gitHubAppTokenProvider
+			) {
+				await agentSessionManager.waitForPendingMessages(sessionId);
+				const deferred = commentSink.consumeDeferredResult();
+				commentSink.setDeferResponses(false);
+				if (deferred.error) {
+					throw new Error(deferred.error);
+				}
+				const published = await publishWritableSessionChanges({
+					issue: {
+						identifier: fullIssue.identifier,
+						title: fullIssue.title,
+						url: fullIssue.url,
+					},
+					repositories: reposForTools,
+					workspace: session.workspace,
+					checkout: session.checkout,
+					tokenProvider: this.gitHubAppTokenProvider,
+					existingPrs: session.openedPrs,
+					defaultCommitSubject: `Update ${fullIssue.identifier}: ${fullIssue.title}`,
+					logger: log,
+				});
+				this.recordOpenedPrs(session, published.openedPrs);
+				const replyBody = formatWritableFollowUpReply(
+					deferred.response,
+					published,
+				);
+				if (replyBody) {
+					await commentSink.postImmediateResponse(sessionId, replyBody);
+				}
+			}
 		} catch (error) {
 			log.error(`Failed to start streaming session for ${sessionId}:`, error);
+			if (shouldPublishWritable && commentSink) {
+				commentSink.setDeferResponses(false);
+				let message = error instanceof Error ? error.message : String(error);
+				if (
+					error instanceof WritablePublishError &&
+					error.unpushedRepos.length > 0
+				) {
+					message = `${message}\n\nThe unpushed commit is kept on the local branch \`${error.branch}\` in ${error.unpushedRepos.join(", ")}.`;
+				}
+				await commentSink
+					.postImmediateError(sessionId, message)
+					.catch(() => {});
+			}
 			throw error;
+		} finally {
+			await this.finishSessionRun(sessionId);
 		}
-	}
-
-	/**
-	 * Post instant acknowledgment thought when receiving prompted webhook
-	 */
-	private async postInstantPromptedAcknowledgment(
-		sessionId: string,
-		linearWorkspaceId: string,
-		isStreaming: boolean,
-	): Promise<void> {
-		return this.activityPoster.postInstantPromptedAcknowledgment(
-			sessionId,
-			linearWorkspaceId,
-			isStreaming,
-		);
 	}
 
 	/**

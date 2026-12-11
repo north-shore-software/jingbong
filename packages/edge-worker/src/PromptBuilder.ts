@@ -32,12 +32,7 @@ export interface PromptBuilderDeps {
 export interface SystemPromptResult {
 	prompt: string;
 	version?: string;
-	type?:
-		| "debugger"
-		| "builder"
-		| "scoper"
-		| "orchestrator"
-		| "graphite-orchestrator";
+	type?: "debugger" | "builder" | "scoper" | "orchestrator";
 }
 
 /**
@@ -183,60 +178,6 @@ export class PromptBuilder {
 	): Promise<SystemPromptResult | undefined> {
 		if (!repository.labelPrompts) {
 			return undefined;
-		}
-
-		// Check for graphite-orchestrator first (requires BOTH graphite AND orchestrator labels)
-		const graphiteConfig = repository.labelPrompts.graphite;
-		const graphiteLabels = Array.isArray(graphiteConfig)
-			? graphiteConfig
-			: (graphiteConfig?.labels ?? ["graphite"]);
-		const hasGraphiteLabel = graphiteLabels?.some((label: string) =>
-			lowercaseLabels.includes(label.toLowerCase()),
-		);
-
-		const orchestratorConfig = repository.labelPrompts.orchestrator;
-		const orchestratorLabels = Array.isArray(orchestratorConfig)
-			? orchestratorConfig
-			: (orchestratorConfig?.labels ?? ["orchestrator"]);
-		const hasOrchestratorLabel =
-			hasHardcodedOrchestratorLabel ||
-			orchestratorLabels?.some((label: string) =>
-				lowercaseLabels.includes(label.toLowerCase()),
-			);
-
-		if (hasGraphiteLabel && hasOrchestratorLabel) {
-			try {
-				const __filename = fileURLToPath(import.meta.url);
-				const __dirname = dirname(__filename);
-				const promptPath = join(
-					__dirname,
-					"..",
-					"prompts",
-					"graphite-orchestrator.md",
-				);
-				const promptContent = await readFile(promptPath, "utf-8");
-				this.logger.debug(
-					`Using graphite-orchestrator system prompt from repo '${repository.name}' for labels: ${labels.join(", ")}`,
-				);
-
-				const promptVersion = this.extractVersionTag(promptContent);
-				if (promptVersion) {
-					this.logger.debug(
-						`graphite-orchestrator system prompt version: ${promptVersion}`,
-					);
-				}
-
-				return {
-					prompt: promptContent,
-					version: promptVersion,
-					type: "graphite-orchestrator",
-				};
-			} catch (error) {
-				this.logger.error(
-					`Failed to load graphite-orchestrator prompt template:`,
-					error,
-				);
-			}
 		}
 
 		// Check each prompt type for matching labels
@@ -1305,171 +1246,21 @@ ${reply.body}
 	/**
 	 * Determine the base branch for an issue across all repositories.
 	 *
-	 * Returns a Map from repositoryId to baseBranch. Each repo may have
-	 * different base branches and Graphite stacking relationships.
-	 *
-	 * If resolvedBaseBranches is provided (from workspace creation), those values
-	 * are used directly without re-resolving. This eliminates redundant graphite/parent
-	 * lookups since the GitService already performed that resolution.
-	 *
-	 * Priority order (per repo, when resolving):
-	 * 1. Pre-resolved value from workspace (if available)
-	 * 2. If issue has graphite label AND has a "blocked by" relationship, use the blocking issue's branch
-	 * 3. If issue has a parent, use the parent's branch
-	 * 4. Fall back to repository's default base branch
+	 * Uses pre-resolved values from workspace creation (e.g., commit-ish
+	 * overrides from `[repo=name#ref]`) when provided, falling back to each
+	 * repository's default `baseBranch`.
 	 */
 	async determineBaseBranch(
-		issue: Issue,
+		_issue: Issue,
 		repositories: RepositoryConfig[],
 		resolvedBaseBranches?: Record<string, BaseBranchResolution>,
 	): Promise<Map<string, string>> {
 		const result = new Map<string, string>();
-
-		// If we have pre-resolved base branches (from workspace creation), use them directly
-		if (resolvedBaseBranches) {
-			for (const repository of repositories) {
-				const resolved = resolvedBaseBranches[repository.id];
-				result.set(repository.id, resolved?.branch ?? repository.baseBranch);
-			}
-			return result;
-		}
-
-		// Pre-compute shared issue-level data once (Graphite check, parent, blocking issues)
-		const isGraphiteIssue = await this.hasGraphiteLabel(issue, repositories);
-
-		let blockingIssues: Issue[] | undefined;
-		if (isGraphiteIssue) {
-			blockingIssues = await this.fetchBlockingIssues(issue);
-		}
-
-		let parent: Issue | undefined;
-		try {
-			parent = (await issue.parent) ?? undefined;
-		} catch {
-			// Parent field might not exist or couldn't be fetched
-		}
-
 		for (const repository of repositories) {
-			const baseBranch = await this.determineBaseBranchForRepo(
-				issue,
-				repository,
-				isGraphiteIssue,
-				blockingIssues,
-				parent,
-			);
-			result.set(repository.id, baseBranch);
+			const resolved = resolvedBaseBranches?.[repository.id];
+			result.set(repository.id, resolved?.branch ?? repository.baseBranch);
 		}
-
 		return result;
-	}
-
-	/**
-	 * Determine the base branch for a single repository.
-	 * Internal helper used by determineBaseBranch.
-	 */
-	private async determineBaseBranchForRepo(
-		issue: Issue,
-		repository: RepositoryConfig,
-		isGraphiteIssue: boolean,
-		blockingIssues?: Issue[],
-		parent?: Issue,
-	): Promise<string> {
-		let baseBranch = repository.baseBranch;
-
-		if (isGraphiteIssue && blockingIssues && blockingIssues.length > 0) {
-			const blockingIssue = blockingIssues[0]!;
-			this.logger.debug(
-				`Issue ${issue.identifier} has graphite label and is blocked by ${blockingIssue.identifier}`,
-			);
-
-			const blockingRawBranchName =
-				blockingIssue.branchName ||
-				`${blockingIssue.identifier}-${(blockingIssue.title ?? "")
-					.toLowerCase()
-					.replace(/\s+/g, "-")
-					.substring(0, 30)}`;
-			const blockingBranchName = this.gitService.sanitizeBranchName(
-				blockingRawBranchName,
-			);
-
-			const blockingBranchExists = await this.gitService.branchExists(
-				blockingBranchName,
-				repository.repositoryPath,
-			);
-
-			if (blockingBranchExists) {
-				this.logger.debug(
-					`Using blocking issue branch '${blockingBranchName}' as base for Graphite-stacked issue ${issue.identifier} in repo ${repository.name}`,
-				);
-				return blockingBranchName;
-			}
-			this.logger.debug(
-				`Blocking issue branch '${blockingBranchName}' not found in repo ${repository.name}, falling back to parent/default`,
-			);
-		}
-
-		if (parent) {
-			this.logger.debug(
-				`Issue ${issue.identifier} has parent: ${parent.identifier}`,
-			);
-
-			const parentRawBranchName =
-				parent.branchName ||
-				`${parent.identifier}-${parent.title
-					?.toLowerCase()
-					.replace(/\s+/g, "-")
-					.substring(0, 30)}`;
-			const parentBranchName =
-				this.gitService.sanitizeBranchName(parentRawBranchName);
-
-			const parentBranchExists = await this.gitService.branchExists(
-				parentBranchName,
-				repository.repositoryPath,
-			);
-
-			if (parentBranchExists) {
-				baseBranch = parentBranchName;
-				this.logger.debug(
-					`Using parent issue branch '${parentBranchName}' as base for sub-issue ${issue.identifier} in repo ${repository.name}`,
-				);
-			} else {
-				this.logger.debug(
-					`Parent branch '${parentBranchName}' not found in repo ${repository.name}, using default base branch '${repository.baseBranch}'`,
-				);
-			}
-		} else {
-			this.logger.debug(
-				`No parent issue found for ${issue.identifier}, using default base branch '${repository.baseBranch}' for repo ${repository.name}`,
-			);
-		}
-
-		return baseBranch;
-	}
-
-	/**
-	 * Check if an issue has the graphite label defined in any repository's labelPrompts.graphite config
-	 *
-	 * @param issue The issue to check
-	 * @param repositories The repository configurations to check
-	 * @returns True if the issue has the graphite label in any repo
-	 */
-	async hasGraphiteLabel(
-		issue: Issue,
-		repositories: RepositoryConfig[],
-	): Promise<boolean> {
-		const issueLabels = await this.fetchIssueLabels(issue);
-
-		for (const repository of repositories) {
-			const graphiteConfig = repository.labelPrompts?.graphite;
-			const graphiteLabels = Array.isArray(graphiteConfig)
-				? graphiteConfig
-				: (graphiteConfig?.labels ?? ["graphite"]);
-
-			if (graphiteLabels.some((label: string) => issueLabels.includes(label))) {
-				return true;
-			}
-		}
-		return false;
 	}
 
 	/**

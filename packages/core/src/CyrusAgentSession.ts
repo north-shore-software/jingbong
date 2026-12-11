@@ -38,9 +38,49 @@ export interface BaseBranchResolution {
 	/** The resolved base branch name */
 	branch: string;
 	/** Why this branch was selected */
-	source: "commit-ish" | "graphite-blocked-by" | "parent-issue" | "default";
-	/** Human-readable detail (e.g., blocking issue identifier) */
+	source: "commit-ish" | "default";
+	/** Human-readable detail (e.g., commit-ish selector) */
 	detail?: string;
+}
+
+export interface ReadonlyRepoCheckout {
+	baseBranch: string;
+	commit: string;
+}
+
+export interface WritableRepoCheckout {
+	baseBranch: string;
+	branch: string;
+	startCommit: string;
+}
+
+/**
+ * Durable checkout state owned by a session.
+ * Recording the exact commit (read-only) or branch (writable) per repository
+ * allows worktrees to be discarded after a run and recreated on follow-up.
+ */
+export type SessionCheckout =
+	| { mode: "readonly"; repos: Record<string, ReadonlyRepoCheckout> }
+	| { mode: "writable"; repos: Record<string, WritableRepoCheckout> };
+
+/**
+ * Durable Linear comment-thread reply target for sessions started from
+ * comments (so the activity sink can be recreated after a restart).
+ * `rootCommentId` is omitted until the first top-level reply is posted for
+ * `thread: new` skills (such as `opt` and 🤔 reactions).
+ */
+export interface CommentThreadContext {
+	workspaceId: string;
+	issueId: string;
+	rootCommentId?: string;
+}
+
+/** Pull request opened or tracked by a writable session for a repository. */
+export interface OpenedPullRequest {
+	/** GitHub `owner/repo` slug */
+	slug: string;
+	prNumber: number;
+	url: string;
 }
 
 export interface Workspace {
@@ -89,6 +129,14 @@ export interface CyrusAgentSession {
 	/** Repository contexts for this session (always array, never undefined) */
 	repositories: RepositoryContext[];
 	workspace: Workspace;
+	/** Durable per-repo checkout state for session-scoped checkouts */
+	checkout?: SessionCheckout;
+	/** Short, filesystem-safe key used for the session's worktree path */
+	sessionKey?: string;
+	/** Linear comment thread target for comment-mode sessions */
+	commentThread?: CommentThreadContext;
+	/** Pull requests opened or tracked by this writable session, keyed by repositoryId */
+	openedPrs?: Record<string, OpenedPullRequest>;
 	// NOTE: Only one of these will be populated
 	claudeSessionId?: string; // Claude-specific session ID (assigned once it initializes)
 	geminiSessionId?: string; // Gemini-specific session ID (assigned once it initializes)
