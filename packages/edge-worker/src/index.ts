@@ -21,7 +21,6 @@ export { DefaultSkillsDeployer } from "./DefaultSkillsDeployer.js";
 export { EdgeWorker } from "./EdgeWorker.js";
 export { EgressProxy } from "./EgressProxy.js";
 export type {
-	CreateGitWorktreeOptions,
 	CreateSessionCheckoutInput,
 	CreateSessionCheckoutResult,
 } from "./GitService.js";

@@ -75,22 +75,6 @@ export interface CreateSessionCheckoutResult {
 	checkout: SessionCheckout;
 }
 
-export interface CreateGitWorktreeOptions {
-	globalSetupScript?: string;
-	/** Called for repository setup hook lifecycle events. Global setup hooks do not emit events. */
-	onRepoSetupHookEvent?: RepoSetupHookEventHandler;
-	/**
-	 * Override workspace base directory. Required for 0-repo workspaces.
-	 * For 1+ repos, defaults to the first repository's workspaceBaseDir.
-	 */
-	workspaceBaseDir?: string;
-	/**
-	 * Per-repo base branch overrides from [repo=name#branch] syntax.
-	 * Takes highest priority over default base branches.
-	 */
-	baseBranchOverrides?: Map<string, string>;
-}
-
 export interface GitServiceOptions {
 	cyrusHome?: string;
 }
@@ -1132,425 +1116,94 @@ export class GitService {
 	}
 
 	/**
-	 * Create a workspace for an issue with 0, 1, or N repositories.
+	 * Sync a writable session's local branch with `origin/<branch>` before
+	 * recreating its worktree (used when resuming a GitHub PR session).
 	 *
-	 * - **0 repos**: Creates a plain folder at `workspaceBaseDir/ISSUE-ID/` (no git worktree)
-	 * - **1 repo**: Git worktree directly at `repo.workspaceBaseDir/ISSUE-ID/` (preserves current behavior)
-	 * - **N repos**: Parent folder at `workspaceBaseDir/ISSUE-ID/` with per-repo worktree subdirs
+	 * - If the local branch is missing, creates it at `origin/<branch>`.
+	 * - If `origin/<branch>` is strictly ahead, fast-forwards the local ref.
+	 * - If the local branch is strictly ahead (unpushed commit), keeps local.
+	 * - If diverged (e.g. a human rebased and force-pushed the PR), resets the
+	 *   local ref to `origin/<branch>` so follow-ups stay aligned with the PR.
 	 */
-	async createGitWorktree(
-		issue: Issue,
-		repositories: RepositoryConfig[],
-		options?: CreateGitWorktreeOptions,
-	): Promise<Workspace> {
-		const {
-			globalSetupScript,
-			onRepoSetupHookEvent,
-			workspaceBaseDir: overrideBaseDir,
-			baseBranchOverrides,
-		} = options ?? {};
-
-		if (repositories.length === 0) {
-			// 0 repos: create a plain folder (no git worktree)
-			const baseDir = overrideBaseDir;
-			if (!baseDir) {
-				throw new Error(
-					"workspaceBaseDir is required in options when no repositories are provided",
-				);
-			}
-			const workspacePath = join(baseDir, issue.identifier);
-			mkdirSync(workspacePath, { recursive: true });
-			this.logger.info(
-				`Created plain workspace (no repos) at ${workspacePath}`,
-			);
-
-			// Run global setup script if configured
-			if (globalSetupScript) {
-				await this.runSetupScript(
-					globalSetupScript,
-					"global",
-					workspacePath,
-					issue,
-				);
-			}
-
-			return {
-				path: workspacePath,
-				isGitWorktree: false,
-			};
-		}
-
-		if (repositories.length === 1) {
-			// 1 repo: preserve exact current behavior
-			const repoId = repositories[0]!.id;
-			const overrideValue = baseBranchOverrides?.get(repoId);
-			this.logger.info(
-				`createGitWorktree: baseBranchOverrides=${baseBranchOverrides ? `Map(size=${baseBranchOverrides.size})` : "undefined"}, repoId=${repoId}, overrideValue=${overrideValue ?? "undefined"}`,
-			);
-			return this.createSingleRepoWorktree(
-				issue,
-				repositories[0]!,
-				globalSetupScript,
-				undefined,
-				overrideValue,
-				onRepoSetupHookEvent,
-			);
-		}
-
-		// N repos: parent folder with per-repo subdirectories
-		const baseDir = overrideBaseDir ?? repositories[0]!.workspaceBaseDir;
-		const parentPath = join(baseDir, issue.identifier);
-		mkdirSync(parentPath, { recursive: true });
-		this.logger.info(
-			`Creating multi-repo workspace at ${parentPath} for ${repositories.length} repositories`,
+	async syncSessionBranchFromOrigin(
+		repoPath: string,
+		branch: string,
+		env?: NodeJS.ProcessEnv,
+	): Promise<{ commit: string; updated: boolean; diverged: boolean }> {
+		const remoteCommit = await this.fetchCommitFromOrigin(
+			repoPath,
+			branch,
+			env,
 		);
 
-		// Run global setup script once in the parent directory
-		if (globalSetupScript) {
-			await this.runSetupScript(globalSetupScript, "global", parentPath, issue);
-		}
-
-		const repoPaths: Record<string, string> = {};
-		const resolvedBaseBranches: Record<string, BaseBranchResolution> = {};
-
-		for (const repository of repositories) {
-			const repoSubPath = join(parentPath, repository.name);
-			this.logger.info(
-				`Creating worktree for repo '${repository.name}' at ${repoSubPath}`,
-			);
-
-			try {
-				const repoWorkspace = await this.createSingleRepoWorktree(
-					issue,
-					repository,
-					undefined, // global setup already ran
-					repoSubPath, // override workspace path for N-repo layout
-					baseBranchOverrides?.get(repository.id),
-					onRepoSetupHookEvent,
-				);
-				repoPaths[repository.id] = repoWorkspace.path;
-				if (repoWorkspace.resolvedBaseBranches) {
-					Object.assign(
-						resolvedBaseBranches,
-						repoWorkspace.resolvedBaseBranches,
-					);
-				}
-			} catch (error) {
-				this.logger.error(
-					`Failed to create worktree for repo '${repository.name}': ${(error as Error).message}`,
-				);
-				// Create fallback directory for this repo
-				mkdirSync(repoSubPath, { recursive: true });
-				repoPaths[repository.id] = repoSubPath;
-			}
-		}
-
-		return {
-			path: parentPath,
-			isGitWorktree: true,
-			repoPaths,
-			resolvedBaseBranches,
-		};
-	}
-
-	/**
-	 * Create a single git worktree for one repository.
-	 * This is the core worktree creation logic, used by createGitWorktree for both
-	 * single-repo and multi-repo cases.
-	 *
-	 * @param workspacePathOverride - Override the workspace path (used for N-repo subdirectories)
-	 */
-	private async createSingleRepoWorktree(
-		issue: Issue,
-		repository: RepositoryConfig,
-		globalSetupScript?: string,
-		workspacePathOverride?: string,
-		baseBranchOverride?: string,
-		onRepoSetupHookEvent?: RepoSetupHookEventHandler,
-	): Promise<Workspace> {
-		this.logger.info(
-			`createSingleRepoWorktree for ${repository.name} (id=${repository.id}): baseBranchOverride=${baseBranchOverride ?? "undefined"}`,
-		);
-		// Build a fallback resolution for error paths where determineBaseBranch hasn't run
-		const fallbackResolution: BaseBranchResolution = baseBranchOverride
-			? {
-					branch: baseBranchOverride,
-					source: "commit-ish",
-					detail: `[repo=...#${baseBranchOverride}]`,
-				}
-			: { branch: repository.baseBranch, source: "default" };
-
+		let localCommit: string | null = null;
 		try {
-			// Verify this is a git repository
-			try {
-				execSync("git rev-parse --git-dir", {
-					cwd: repository.repositoryPath,
-					stdio: "pipe",
-				});
-			} catch (_e) {
-				this.logger.error(
-					`${repository.repositoryPath} is not a git repository`,
-				);
-				throw new Error("Not a git repository");
-			}
-
-			// Use Linear's preferred branch name, or generate one if not available
-			const rawBranchName =
-				issue.branchName ||
-				`${issue.identifier}-${issue.title
-					?.toLowerCase()
-					.replace(/\s+/g, "-")
-					.substring(0, 30)}`;
-			const branchName = this.sanitizeBranchName(rawBranchName);
-			const workspacePath =
-				workspacePathOverride ??
-				join(repository.workspaceBaseDir, issue.identifier);
-
-			// Ensure workspace directory's parent exists
-			mkdirSync(
-				workspacePathOverride
-					? join(workspacePath, "..")
-					: repository.workspaceBaseDir,
-				{ recursive: true },
-			);
-
-			// Determine base branch early (commit-ish > graphite > parent > default)
-			// This runs before worktree existence checks so all return paths have the resolution
-			const resolution = await this.determineBaseBranch(
-				issue,
-				repository,
-				baseBranchOverride,
-			);
-			const baseBranch = resolution.branch;
-
-			// Check if worktree already exists
-			try {
-				const worktrees = execSync("git worktree list --porcelain", {
-					cwd: repository.repositoryPath,
-					encoding: "utf-8",
-				});
-
-				// Use exact line match to avoid substring false positives
-				// (e.g., "/path/CYSV-56" matching "/path/CYSV-56/cyrus")
-				const worktreeLines = worktrees
-					.split("\n")
-					.filter((line) => line.startsWith("worktree "))
-					.map((line) => line.substring("worktree ".length));
-
-				if (worktreeLines.includes(workspacePath)) {
-					// Verify the worktree is actually valid on disk (not a stale entry
-					// from a previous cleanup that deleted the directory)
-					if (this.isGitWorktree(workspacePath)) {
-						this.logger.info(
-							`Worktree already exists at ${workspacePath}, using existing`,
-						);
-						return {
-							path: workspacePath,
-							isGitWorktree: true,
-							resolvedBaseBranches: { [repository.id]: resolution },
-						};
-					}
-					// Stale worktree entry — prune and continue with creation
-					this.logger.info(
-						`Stale worktree entry found for ${workspacePath}, pruning and recreating`,
-					);
-					try {
-						execSync("git worktree prune", {
-							cwd: repository.repositoryPath,
-							stdio: "pipe",
-						});
-					} catch {
-						// Prune failed, continue anyway
-					}
-				}
-			} catch (_e) {
-				// git worktree command failed, continue with creation
-			}
-
-			// Check if branch already exists
-			let createBranch = true;
-			try {
-				execSync(`git rev-parse --verify "${branchName}"`, {
-					cwd: repository.repositoryPath,
-					stdio: "pipe",
-				});
-				createBranch = false;
-			} catch (_e) {
-				// Branch doesn't exist, we'll create it
-			}
-
-			// If the branch already exists, check if it's already checked out in another worktree
-			if (!createBranch) {
-				const existingWorktreePath = this.findWorktreeByBranch(
-					branchName,
-					repository.repositoryPath,
-				);
-				if (existingWorktreePath && existingWorktreePath !== workspacePath) {
-					this.logger.info(
-						`Branch "${branchName}" is already checked out in worktree at ${existingWorktreePath}, reusing existing worktree`,
-					);
-					return {
-						path: existingWorktreePath,
-						isGitWorktree: true,
-						resolvedBaseBranches: { [repository.id]: resolution },
-					};
-				}
-			}
-
-			// Fetch latest changes from remote
-			this.logger.debug("Fetching latest changes from remote...");
-			let hasRemote = true;
-			try {
-				execSync("git fetch origin", {
-					cwd: repository.repositoryPath,
-					stdio: "pipe",
-				});
-			} catch (e) {
-				this.logger.warn(
-					"Warning: git fetch failed, proceeding with local branch:",
-					(e as Error).message,
-				);
-				hasRemote = false;
-			}
-
-			// Create the worktree - use determined base branch
-			let worktreeCmd: string;
-			if (createBranch) {
-				if (hasRemote) {
-					// Check if the base branch exists remotely
-					let useRemoteBranch = false;
-					try {
-						const remoteOutput = execSync(
-							`git ls-remote --heads origin "${baseBranch}"`,
-							{
-								cwd: repository.repositoryPath,
-								stdio: "pipe",
-							},
-						);
-						// Check if output is non-empty (branch actually exists on remote)
-						useRemoteBranch =
-							remoteOutput && remoteOutput.toString().trim().length > 0;
-						if (!useRemoteBranch) {
-							this.logger.info(
-								`Base branch '${baseBranch}' not found on remote, checking locally...`,
-							);
-						}
-					} catch {
-						// Base branch doesn't exist remotely, use local or fall back to default
-						this.logger.info(
-							`Base branch '${baseBranch}' not found on remote, checking locally...`,
-						);
-					}
-
-					if (useRemoteBranch) {
-						// Use remote version of base branch with --track to set upstream
-						const remoteBranch = `origin/${baseBranch}`;
-						this.logger.info(
-							`Creating git worktree at ${workspacePath} from ${remoteBranch} (tracking ${baseBranch})`,
-						);
-						worktreeCmd = `git worktree add --track -b "${branchName}" "${workspacePath}" "${remoteBranch}"`;
-					} else {
-						// Check if base branch exists locally
-						try {
-							execSync(`git rev-parse --verify "${baseBranch}"`, {
-								cwd: repository.repositoryPath,
-								stdio: "pipe",
-							});
-							// Use local base branch (can't track since remote doesn't have it)
-							this.logger.info(
-								`Creating git worktree at ${workspacePath} from local ${baseBranch}`,
-							);
-							worktreeCmd = `git worktree add -b "${branchName}" "${workspacePath}" "${baseBranch}"`;
-						} catch {
-							// Base branch doesn't exist locally either, fall back to remote default with --track
-							this.logger.info(
-								`Base branch '${baseBranch}' not found locally, falling back to remote ${repository.baseBranch} (tracking ${repository.baseBranch})`,
-							);
-							const defaultRemoteBranch = `origin/${repository.baseBranch}`;
-							worktreeCmd = `git worktree add --track -b "${branchName}" "${workspacePath}" "${defaultRemoteBranch}"`;
-						}
-					}
-				} else {
-					// No remote, use local branch (no tracking since no remote)
-					this.logger.info(
-						`Creating git worktree at ${workspacePath} from local ${baseBranch}`,
-					);
-					worktreeCmd = `git worktree add -b "${branchName}" "${workspacePath}" "${baseBranch}"`;
-				}
-			} else {
-				// Branch already exists, just check it out
-				this.logger.info(
-					`Creating git worktree at ${workspacePath} with existing branch ${branchName}`,
-				);
-				worktreeCmd = `git worktree add "${workspacePath}" "${branchName}"`;
-			}
-
-			execSync(worktreeCmd, {
-				cwd: repository.repositoryPath,
-				stdio: "pipe",
-			});
-
-			// Copy files specified in .worktreeinclude that are also in .gitignore
-			// This runs before setup scripts so they can access these files
-			await this.worktreeIncludeService.copyIgnoredFiles(
-				repository.repositoryPath,
-				workspacePath,
-			);
-
-			// First, run the global setup script if configured
-			if (globalSetupScript) {
-				await this.runSetupScript(
-					globalSetupScript,
-					"global",
-					workspacePath,
-					issue,
-				);
-			}
-
-			// Then, check for repository setup scripts (cross-platform)
-			await this.runRepoSetupScript(
-				workspacePath,
-				issue,
-				repository.name,
-				onRepoSetupHookEvent,
-			);
-
-			return {
-				path: workspacePath,
-				isGitWorktree: true,
-				resolvedBaseBranches: { [repository.id]: resolution },
-			};
-		} catch (error) {
-			const errorMessage = (error as Error).message;
-			this.logger.error("Failed to create git worktree:", errorMessage);
-
-			// Check if the error is "branch already checked out in another worktree"
-			// Git error format: "fatal: 'branch-name' is already used by worktree at '/path/to/worktree'"
-			const worktreeMatch = errorMessage.match(
-				/already used by worktree at '([^']+)'/,
-			);
-			if (worktreeMatch?.[1] && existsSync(worktreeMatch[1])) {
-				this.logger.info(
-					`Reusing existing worktree at ${worktreeMatch[1]} (branch already checked out)`,
-				);
-				return {
-					path: worktreeMatch[1],
-					isGitWorktree: true,
-					resolvedBaseBranches: { [repository.id]: fallbackResolution },
-				};
-			}
-
-			// Fall back to regular directory if git worktree fails
-			const fallbackPath =
-				workspacePathOverride ??
-				join(repository.workspaceBaseDir, issue.identifier);
-			mkdirSync(fallbackPath, { recursive: true });
-			return {
-				path: fallbackPath,
-				isGitWorktree: false,
-				resolvedBaseBranches: { [repository.id]: fallbackResolution },
-			};
+			localCommit = await this.runGit(repoPath, [
+				"rev-parse",
+				"--verify",
+				`refs/heads/${branch}`,
+			]);
+		} catch {
+			// Local branch does not exist yet
 		}
+
+		if (!localCommit) {
+			await this.runGit(repoPath, ["branch", "-f", branch, remoteCommit]);
+			return { commit: remoteCommit, updated: true, diverged: false };
+		}
+
+		if (localCommit === remoteCommit) {
+			return { commit: localCommit, updated: false, diverged: false };
+		}
+
+		const localIsAncestor = await this.runGit(repoPath, [
+			"merge-base",
+			"--is-ancestor",
+			localCommit,
+			remoteCommit,
+		])
+			.then(() => true)
+			.catch(() => false);
+		if (localIsAncestor) {
+			const checkedOutAt = this.findWorktreeByBranch(branch, repoPath);
+			if (checkedOutAt) {
+				await this.runGit(checkedOutAt, ["merge", "--ff-only", remoteCommit]);
+			} else {
+				await this.runGit(repoPath, [
+					"update-ref",
+					`refs/heads/${branch}`,
+					remoteCommit,
+				]);
+			}
+			return { commit: remoteCommit, updated: true, diverged: false };
+		}
+
+		const remoteIsAncestor = await this.runGit(repoPath, [
+			"merge-base",
+			"--is-ancestor",
+			remoteCommit,
+			localCommit,
+		])
+			.then(() => true)
+			.catch(() => false);
+		if (remoteIsAncestor) {
+			return { commit: localCommit, updated: false, diverged: false };
+		}
+
+		this.logger.warn(
+			`Local branch ${branch} (${localCommit.slice(0, 7)}) diverged from origin/${branch} (${remoteCommit.slice(0, 7)}); syncing to remote PR tip`,
+		);
+		const checkedOutAt = this.findWorktreeByBranch(branch, repoPath);
+		if (checkedOutAt) {
+			await this.runGit(checkedOutAt, ["reset", "--hard", remoteCommit]);
+		} else {
+			await this.runGit(repoPath, [
+				"update-ref",
+				`refs/heads/${branch}`,
+				remoteCommit,
+			]);
+		}
+		return { commit: remoteCommit, updated: true, diverged: true };
 	}
 
 	/**

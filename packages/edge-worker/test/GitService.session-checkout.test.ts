@@ -606,4 +606,105 @@ describe("GitService.createSessionCheckout (real git)", () => {
 			}),
 		).rejects.toThrow("Session checkout mode mismatch");
 	});
+
+	it("syncSessionBranchFromOrigin fast-forwards, preserves local-ahead commits, resets on force-push, and creates missing local branches", async () => {
+		const fixture = createRepoFixture("repo-alpha", "alpha");
+		const issue = makeIssue({
+			identifier: "ENG-77",
+			branchName: "louis/eng-77-pr",
+		});
+
+		// Create a writable session branch, push it to origin, then remove worktree
+		const created = await gitService.createSessionCheckout({
+			sessionKey: "sync1",
+			issue,
+			repositories: [fixture.config],
+			mode: "writable",
+		});
+		const branch =
+			created.checkout.mode === "writable"
+				? created.checkout.repos["repo-alpha"]!.branch
+				: "";
+		git(created.workspace.path, ["push", "origin", branch]);
+		await gitService.removeSessionWorktree(created.workspace.path);
+
+		// 1. Remote moves ahead (human pushes a commit to the PR) -> fast-forwards local
+		git(fixture.pusherPath, ["fetch", "origin", branch]);
+		git(fixture.pusherPath, ["checkout", "-B", branch, "FETCH_HEAD"]);
+		writeFileSync(join(fixture.pusherPath, "human.txt"), "human edit\n");
+		git(fixture.pusherPath, ["add", "human.txt"]);
+		git(fixture.pusherPath, ["commit", "-m", "human commit"]);
+		git(fixture.pusherPath, ["push", "origin", branch]);
+		const remoteTip1 = git(fixture.pusherPath, ["rev-parse", "HEAD"]);
+
+		const ffResult = await gitService.syncSessionBranchFromOrigin(
+			fixture.localPath,
+			branch,
+		);
+		expect(ffResult).toEqual({
+			commit: remoteTip1,
+			updated: true,
+			diverged: false,
+		});
+		expect(git(fixture.localPath, ["rev-parse", `refs/heads/${branch}`])).toBe(
+			remoteTip1,
+		);
+
+		// 2. Local is ahead (unpushed commit) -> preserved without overwriting
+		const recreated = await gitService.createSessionCheckout({
+			sessionKey: "sync1",
+			issue,
+			repositories: [fixture.config],
+			mode: "writable",
+			existing: created.checkout,
+		});
+		writeFileSync(join(recreated.workspace.path, "local.txt"), "local\n");
+		git(recreated.workspace.path, ["add", "local.txt"]);
+		git(recreated.workspace.path, ["commit", "-m", "unpushed local"]);
+		const localAhead = git(recreated.workspace.path, ["rev-parse", "HEAD"]);
+		await gitService.removeSessionWorktree(recreated.workspace.path);
+
+		const aheadResult = await gitService.syncSessionBranchFromOrigin(
+			fixture.localPath,
+			branch,
+		);
+		expect(aheadResult).toEqual({
+			commit: localAhead,
+			updated: false,
+			diverged: false,
+		});
+
+		// 3. Remote force-pushed (diverged) -> syncs local ref to remote PR tip
+		git(fixture.pusherPath, ["commit", "--amend", "-m", "rewritten PR commit"]);
+		git(fixture.pusherPath, ["push", "--force", "origin", branch]);
+		const forcePushedTip = git(fixture.pusherPath, ["rev-parse", "HEAD"]);
+
+		const divergedResult = await gitService.syncSessionBranchFromOrigin(
+			fixture.localPath,
+			branch,
+		);
+		expect(divergedResult).toEqual({
+			commit: forcePushedTip,
+			updated: true,
+			diverged: true,
+		});
+		expect(git(fixture.localPath, ["rev-parse", `refs/heads/${branch}`])).toBe(
+			forcePushedTip,
+		);
+
+		// 4. Local branch missing -> created from remote tip
+		git(fixture.localPath, ["branch", "-D", branch]);
+		const recreatedBranch = await gitService.syncSessionBranchFromOrigin(
+			fixture.localPath,
+			branch,
+		);
+		expect(recreatedBranch).toEqual({
+			commit: forcePushedTip,
+			updated: true,
+			diverged: false,
+		});
+		expect(git(fixture.localPath, ["rev-parse", `refs/heads/${branch}`])).toBe(
+			forcePushedTip,
+		);
+	});
 });

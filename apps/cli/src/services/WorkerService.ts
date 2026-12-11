@@ -1,14 +1,8 @@
 import { getCyrusAppUrl } from "cyrus-cloudflare-tunnel-client";
-import type {
-	EdgeWorkerConfig,
-	Issue,
-	RepoSetupHookEventHandler,
-	RepositoryConfig,
-} from "cyrus-core";
+import type { EdgeWorkerConfig, Issue, RepositoryConfig } from "cyrus-core";
 import type { GitService } from "cyrus-edge-worker";
 import { EdgeWorker } from "cyrus-edge-worker";
 import { DEFAULT_SERVER_PORT, parsePort } from "../config/constants.js";
-import type { Workspace } from "../config/types.js";
 import type { ConfigService } from "./ConfigService.js";
 import type { Logger } from "./Logger.js";
 
@@ -37,7 +31,7 @@ export class WorkerService {
 
 	constructor(
 		private configService: ConfigService,
-		private gitService: GitService,
+		_gitService: GitService,
 		private cyrusHome: string,
 		private logger: Logger,
 		private version?: string,
@@ -243,20 +237,6 @@ export class WorkerService {
 			serverHost: isExternalHost ? "0.0.0.0" : "localhost",
 			ngrokAuthToken,
 			handlers: {
-				createWorkspace: async (
-					issue: Issue,
-					repositories: RepositoryConfig[],
-					options?: {
-						baseBranchOverrides?: Map<string, string>;
-						onRepoSetupHookEvent?: RepoSetupHookEventHandler;
-					},
-				): Promise<Workspace> => {
-					return this.gitService.createGitWorktree(issue, repositories, {
-						globalSetupScript: edgeConfig.global_setup_script,
-						baseBranchOverrides: options?.baseBranchOverrides,
-						onRepoSetupHookEvent: options?.onRepoSetupHookEvent,
-					});
-				},
 				onOAuthCallback,
 			},
 		};

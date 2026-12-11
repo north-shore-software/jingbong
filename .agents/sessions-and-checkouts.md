@@ -1,6 +1,6 @@
 # Sessions and checkouts
 
-Status: design agreed (2026-11-18, open questions resolved 2026-12-11). Implementing Phase 1.
+Status: design agreed (2026-11-18, open questions resolved 2026-12-11). Phases 1–5 implemented.
 
 ## 1. Motivation and the shift
 

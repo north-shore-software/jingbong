@@ -99,7 +99,6 @@ import {
 	isIssueCommentPayload,
 	isPullRequestReviewCommentPayload,
 	isPullRequestReviewPayload,
-	stripMention,
 } from "cyrus-github-event-transport";
 import {
 	LinearEventTransport,
@@ -119,6 +118,8 @@ import { AskUserQuestionHandler } from "./AskUserQuestionHandler.js";
 import { AttachmentService } from "./AttachmentService.js";
 import { ConfigManager, type RepositoryChanges } from "./ConfigManager.js";
 import { CommentModeHandler } from "./comment-mode/CommentModeHandler.js";
+import { mentionsHandle, stripMentions } from "./comment-mode/mentions.js";
+import { commentSkillDirs, loadCommentSkill } from "./comment-mode/skills.js";
 import type {
 	CommentSessionCreator,
 	PromptCommentSessionRequest,
@@ -159,6 +160,7 @@ import {
 } from "./sinks/CommentThreadActivitySink.js";
 import type { IActivitySink } from "./sinks/IActivitySink.js";
 import { LinearActivitySink } from "./sinks/LinearActivitySink.js";
+import { NoopActivitySink } from "./sinks/NoopActivitySink.js";
 import {
 	type SessionMode,
 	ToolPermissionResolver,
@@ -999,6 +1001,63 @@ export class EdgeWorker extends EventEmitter {
 		return process.env.GITHUB_TOKEN;
 	}
 
+	private isGitHubBotMentioned(body: string, botUsername?: string): boolean {
+		if (mentionsHandle(body)) return true;
+		if (!botUsername) return false;
+		const escaped = botUsername.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		return new RegExp(`(^|[^\\w.])@${escaped}\\b`, "i").test(body);
+	}
+
+	private stripGitHubMentions(body: string, botUsername?: string): string {
+		let text = stripMentions(body);
+		if (botUsername) {
+			const escaped = botUsername.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+			text = text.replace(new RegExp(`@${escaped}\\b`, "gi"), " ");
+		}
+		return text.replace(/[ \t]{2,}/g, " ").trim();
+	}
+
+	private makeSyntheticPrIssue(
+		repository: RepositoryConfig,
+		prNumber: number,
+		prTitle: string | null | undefined,
+		branchRef: string,
+		prUrl: string,
+	): Issue {
+		return {
+			id: `github-pr-${repository.id}-${prNumber}`,
+			identifier: `${repository.name}-PR-${prNumber}`,
+			title: prTitle || `PR #${prNumber}`,
+			description: null,
+			url: prUrl,
+			branchName: branchRef,
+			assigneeId: null,
+			stateId: null,
+			teamId: null,
+			labelIds: [],
+			priority: 0,
+			createdAt: new Date(),
+			updatedAt: new Date(),
+			archivedAt: null,
+			state: Promise.resolve(undefined),
+			assignee: Promise.resolve(undefined),
+			team: Promise.resolve(undefined),
+			parent: Promise.resolve(undefined),
+			project: Promise.resolve(undefined),
+			labels: () => Promise.resolve({ nodes: [] }),
+			comments: () => Promise.resolve({ nodes: [] }),
+			attachments: () => Promise.resolve({ nodes: [] }),
+			children: () => Promise.resolve({ nodes: [] }),
+			inverseRelations: () => Promise.resolve({ nodes: [] }),
+			update: () =>
+				Promise.resolve({
+					success: true,
+					issue: undefined,
+					lastSyncId: 0,
+				}),
+		} as unknown as Issue;
+	}
+
 	private async handleGitHubWebhook(
 		event: GitHubCommentWebhookEvent,
 		reservedGitHubPrSlot = false,
@@ -1006,10 +1065,9 @@ export class EdgeWorker extends EventEmitter {
 		this.activeWebhookCount++;
 		let githubPrQueueKey: string | undefined;
 		let hasReservedGitHubPrSlot = reservedGitHubPrSlot;
-		let githubPrSlotReleased = false;
 
 		try {
-			// Only handle comments on pull requests
+			// Only handle comments/reviews on pull requests
 			if (!isCommentOnPullRequest(event)) {
 				this.logger.debug("Ignoring GitHub comment on non-PR issue");
 				return;
@@ -1027,27 +1085,18 @@ export class EdgeWorker extends EventEmitter {
 
 			// Skip comments from the bot itself to prevent infinite loops
 			const botUsername = process.env.GITHUB_BOT_USERNAME;
-			if (botUsername && commentAuthor === botUsername) {
+			if (
+				botUsername &&
+				(commentAuthor === botUsername ||
+					commentAuthor === `${botUsername}[bot]`)
+			) {
 				this.logger.debug(
-					`Ignoring comment from bot user @${botUsername} on ${repoFullName}#${prNumber}`,
+					`Ignoring comment from bot user @${commentAuthor} on ${repoFullName}#${prNumber}`,
 				);
 				return;
 			}
 
-			// For pull_request_review events, defensively check review state
-			// (must happen before the mention check — reviews don't contain @mentions)
-			if (isPullRequestReviewPayload(event.payload)) {
-				if (event.payload.review.state !== "changes_requested") {
-					this.logger.debug(
-						`Ignoring pull_request_review with state: ${event.payload.review.state}`,
-					);
-					return;
-				}
-			}
-
-			// Honor the PR-review trigger toggle: when disabled, ignore
-			// pull_request_review events entirely — no acknowledgement comment and
-			// no agent session. Defaults to enabled when the flag is unset.
+			// Honor the PR-review trigger toggle if explicitly disabled
 			if (isPullRequestReview && this.config.prReviewTrigger === false) {
 				this.logger.debug(
 					`PR review trigger is disabled, ignoring pull_request_review on ${repoFullName}#${prNumber}`,
@@ -1055,28 +1104,25 @@ export class EdgeWorker extends EventEmitter {
 				return;
 			}
 
-			// Only trigger on comments that mention the bot (when configured)
-			// Skip this check for pull_request_review events — reviews don't @mention the bot
-			if (
-				!isPullRequestReview &&
-				botUsername &&
-				!commentBody.includes(`@${botUsername}`)
-			) {
+			// Jingbong only triggers on GitHub PRs when explicitly @mentioned
+			// (never unprompted on ordinary PR comments or reviews).
+			if (!this.isGitHubBotMentioned(commentBody, botUsername)) {
 				this.logger.debug(
-					`Ignoring comment without @${botUsername} mention on ${repoFullName}#${prNumber}`,
+					`Ignoring GitHub PR event without mention on ${repoFullName}#${prNumber}`,
 				);
 				return;
 			}
 
 			this.logger.info(
-				`Processing GitHub webhook: ${repoFullName}#${prNumber} by @${commentAuthor}${isPullRequestReview ? " (pull_request_review)" : ""}`,
+				`Processing GitHub PR mention: ${repoFullName}#${prNumber} by @${commentAuthor}${isPullRequestReview ? " (pull_request_review)" : ""}`,
 			);
 
-			// Add "eyes" reaction to acknowledge receipt (not for pull_request_review — we post a comment instead)
+			const repository = this.findRepositoryByGitHubUrl(repoFullName);
 			const reactionToken = await this.resolveGitHubToken(
 				event,
-				this.findRepositoryByGitHubUrl(repoFullName) ?? undefined,
+				repository ?? undefined,
 			);
+
 			if (reactionToken && !isPullRequestReview) {
 				const commentId = extractCommentId(event);
 				if (commentId) {
@@ -1099,39 +1145,28 @@ export class EdgeWorker extends EventEmitter {
 				}
 			}
 
-			// Find the repository configuration that matches this GitHub repo
-			const repository = this.findRepositoryByGitHubUrl(repoFullName);
 			if (!repository) {
 				this.logger.warn(
 					`No repository configured for GitHub repo: ${repoFullName}`,
 				);
-
-				// Only reply on signals where the user clearly directed something at us:
-				// an explicit @-mention, or a pull_request_review requesting changes.
-				const wasMentioned =
-					!!botUsername && commentBody.includes(`@${botUsername}`);
-				const shouldReply = wasMentioned || isPullRequestReview;
-
-				if (shouldReply && reactionToken && prNumber) {
-					const commonPreamble = [
+				if (reactionToken && prNumber) {
+					const notice = [
 						`Jingbong received this webhook but has no repository configured for \`${repoFullName}\`, so no agent session was started.`,
 						``,
 						`**Likely causes:**`,
-						`- The owner/org was **renamed or transferred** on GitHub. Webhooks are delivered under the current owner name, but Jingbong's stored repository URL still points at the old one. GitHub's web redirects don't apply to webhook payloads — the stored URL has to be updated explicitly.`,
+						`- The owner/org was **renamed or transferred** on GitHub. Webhooks are delivered under the current owner name, but Jingbong's stored repository URL still points at the old one.`,
 						`- The stored repository URL has a typo (e.g. wrong org/owner) and doesn't match the repo this event came from.`,
 						`- The GitHub App / webhook is installed on a repo Jingbong isn't configured for at all.`,
 						``,
-					];
-
-					const fix = `**What to do:** open \`~/.cyrus/config.json\` on the worker and update the \`githubUrl\` of the relevant repository to \`https://github.com/${repoFullName}\`. The worker watches the config file and will pick up the change automatically. If this repo shouldn't be sending events to Jingbong at all, remove the GitHub App from it instead.`;
-
+						`**What to do:** open \`~/.cyrus/config.json\` on the worker and update the \`githubUrl\` of the relevant repository to \`https://github.com/${repoFullName}\`.`,
+					].join("\n");
 					this.gitHubCommentService
 						.postIssueComment({
 							token: reactionToken,
 							owner: extractRepoOwner(event),
 							repo: extractRepoName(event),
 							issueNumber: prNumber,
-							body: [...commonPreamble, fix].join("\n"),
+							body: notice,
 						})
 						.catch((err: unknown) => {
 							this.logger.warn(
@@ -1142,8 +1177,6 @@ export class EdgeWorker extends EventEmitter {
 				return;
 			}
 
-			const agentSessionManager = this.agentSessionManager;
-
 			if (!reservedGitHubPrSlot) {
 				if (this.activeGitHubPrSessions.has(sessionKey)) {
 					const queue = this.queuedGitHubPrEvents.get(sessionKey) ?? [];
@@ -1152,7 +1185,6 @@ export class EdgeWorker extends EventEmitter {
 					this.logger.info(
 						`Queued GitHub webhook for ${repoFullName}#${prNumber}; ${queue.length} event(s) waiting`,
 					);
-
 					if (reactionToken && prNumber) {
 						this.gitHubCommentService
 							.postIssueComment({
@@ -1170,34 +1202,13 @@ export class EdgeWorker extends EventEmitter {
 					}
 					return;
 				}
-
 				this.activeGitHubPrSessions.add(sessionKey);
 				hasReservedGitHubPrSlot = true;
 			}
 
-			// For pull_request_review events, post an instant acknowledgement comment
-			if (isPullRequestReview && reactionToken && prNumber) {
-				this.gitHubCommentService
-					.postIssueComment({
-						token: reactionToken,
-						owner: extractRepoOwner(event),
-						repo: extractRepoName(event),
-						issueNumber: prNumber,
-						body: "Received your change request. Getting started on those changes now.",
-					})
-					.catch((err: unknown) => {
-						this.logger.warn(
-							`Failed to post acknowledgement comment: ${err instanceof Error ? err.message : err}`,
-						);
-					});
-			}
-
-			// Determine the PR head branch and base branch
+			// Resolve PR head and base branch refs
 			let branchRef = extractPRBranchRef(event);
 			let baseBranchRef = extractPRBaseBranchRef(event);
-
-			// For issue_comment events, the branch refs are not in the payload
-			// We need to fetch them from the GitHub API
 			if (!branchRef && isIssueCommentPayload(event.payload)) {
 				const refs = await this.fetchPRBranchRefs(event, repository);
 				branchRef = refs?.headRef ?? null;
@@ -1211,205 +1222,313 @@ export class EdgeWorker extends EventEmitter {
 				return;
 			}
 
-			// For pull_request_review, the review body IS the task context (no mention to strip)
-			// For other events, strip the bot mention to get the task instructions
-			const mentionHandle = botUsername ? `@${botUsername}` : "@cyrusagent";
-			const taskInstructions = isPullRequestReview
-				? commentBody ||
-					"A reviewer has requested changes on this PR. Read the review comments to understand what needs to be changed."
-				: stripMention(commentBody, mentionHandle);
+			const taskInstructions =
+				this.stripGitHubMentions(commentBody, botUsername) ||
+				"Read the PR and respond to the mention above.";
+			const prUrl = `https://github.com/${repoFullName}/pull/${prNumber}`;
+			const getGitEnv = this.gitHubAppTokenProvider
+				? () => buildGitHubAppEnv(this.gitHubAppTokenProvider!, repoFullName)
+				: undefined;
 
-			// Check for an existing multi-repo session that includes this repository.
-			// If found, use its sub-worktree instead of creating a new workspace.
-			let workspace: { path: string; isGitWorktree: boolean } | null = null;
-			const multiRepoSession =
-				agentSessionManager.getActiveMultiRepoSessionForRepository(
-					repository.id,
-				);
+			const agentSessionManager = this.agentSessionManager;
+			const existingSessionId = this.getSessionForPr(repoFullName, prNumber);
+			const existingSession = existingSessionId
+				? agentSessionManager.getSession(existingSessionId)
+				: undefined;
 
-			if (multiRepoSession) {
-				const subWorktreePath =
-					multiRepoSession.workspace.repoPaths?.[repository.id];
-				if (subWorktreePath) {
-					workspace = { path: subWorktreePath, isGitWorktree: true };
-					this.logger.info(
-						`Resolved multi-repo sub-worktree for ${repository.name}: ${subWorktreePath}`,
+			let session: CyrusAgentSession;
+			let sessionRepos: RepositoryConfig[];
+			let sessionMode: SessionMode;
+			let resumeSessionId: string | undefined;
+			let isFollowUp: boolean;
+
+			if (existingSession) {
+				isFollowUp = true;
+				session = existingSession;
+				sessionMode = existingSession.checkout?.mode ?? "readonly";
+				const mappedRepos = (existingSession.repositories ?? [])
+					.map((ctx) => this.repositories.get(ctx.repositoryId))
+					.filter((r): r is RepositoryConfig => Boolean(r));
+				sessionRepos = mappedRepos.length > 0 ? mappedRepos : [repository];
+
+				if (sessionMode === "writable") {
+					const prBranch =
+						existingSession.checkout?.mode === "writable"
+							? (existingSession.checkout.repos[repository.id]?.branch ??
+								branchRef)
+							: branchRef;
+					const env = getGitEnv ? await getGitEnv() : undefined;
+					await this.gitService.syncSessionBranchFromOrigin(
+						repository.repositoryPath,
+						prBranch,
+						env,
 					);
-				} else {
-					this.logger.warn(
-						`No sub-worktree found for repo ${repository.name} in multi-repo session ${multiRepoSession.id}, falling back to root workspace`,
-					);
-					workspace = {
-						path: multiRepoSession.workspace.path,
-						isGitWorktree: true,
-					};
 				}
+
+				if (existingSession.checkout) {
+					const syntheticIssue = this.makeSyntheticPrIssue(
+						repository,
+						prNumber,
+						existingSession.issue?.title ?? prTitle,
+						branchRef,
+						prUrl,
+					);
+					if (existingSession.issue?.identifier) {
+						(syntheticIssue as { identifier: string }).identifier =
+							existingSession.issue.identifier;
+					}
+					const { workspace } = await this.gitService.createSessionCheckout({
+						sessionKey:
+							existingSession.sessionKey ??
+							`pr-${prNumber}-${event.deliveryId.slice(0, 8)}`,
+						issue: syntheticIssue,
+						repositories: sessionRepos,
+						mode: sessionMode,
+						existing: existingSession.checkout,
+						globalSetupScript: this.config.global_setup_script,
+					});
+					existingSession.workspace = workspace;
+				}
+
+				resumeSessionId =
+					existingSession.opencodeSessionId ||
+					existingSession.claudeSessionId ||
+					existingSession.geminiSessionId ||
+					existingSession.codexSessionId ||
+					existingSession.cursorSessionId;
 			} else {
-				// Single-repo or no existing session: create workspace as before
-				workspace = await this.createGitHubWorkspace(
+				isFollowUp = false;
+				// External PR: read-only by default; writable only if an explicit write skill is invoked
+				const skillMatch = /^([a-z0-9][a-z0-9_-]*)(?:\s+([\s\S]*))?$/i.exec(
+					taskInstructions,
+				);
+				const loadedSkill = skillMatch
+					? await loadCommentSkill(
+							skillMatch[1]!,
+							commentSkillDirs(this.cyrusHome),
+						)
+					: null;
+				sessionMode = loadedSkill?.build ? "writable" : "readonly";
+				sessionRepos = [repository];
+
+				const shortDelivery =
+					event.deliveryId.replace(/[^A-Za-z0-9._-]+/g, "").slice(0, 8) || "pr";
+				const prSessionKey = `pr-${prNumber}-${shortDelivery}`;
+				const githubSessionId = `github-pr-${repository.id}-${prNumber}-${shortDelivery}`;
+				const syntheticIssue = this.makeSyntheticPrIssue(
 					repository,
-					branchRef,
 					prNumber,
+					prTitle,
+					branchRef,
+					prUrl,
 				);
-			}
 
-			if (!workspace) {
-				this.logger.error(
-					`Failed to create workspace for ${repoFullName}#${prNumber}`,
+				const { workspace, checkout } =
+					await this.gitService.createSessionCheckout({
+						sessionKey: prSessionKey,
+						issue: syntheticIssue,
+						repositories: [repository],
+						mode: sessionMode,
+						baseBranchOverrides: new Map([
+							[
+								repository.id,
+								sessionMode === "readonly"
+									? branchRef
+									: baseBranchRef || repository.baseBranch,
+							],
+						]),
+						...(sessionMode === "writable"
+							? { branchOverrides: new Map([[repository.id, branchRef]]) }
+							: {}),
+						globalSetupScript: this.config.global_setup_script,
+						getGitEnv,
+					});
+
+				const issueMinimal: IssueMinimal = {
+					id: sessionKey,
+					identifier: `${extractRepoName(event)}#${prNumber}`,
+					title: prTitle || `PR #${prNumber}`,
+					branchName: branchRef,
+				};
+
+				session = agentSessionManager.createCyrusAgentSession(
+					githubSessionId,
+					sessionKey,
+					issueMinimal,
+					workspace,
+					"github",
+					[
+						{
+							repositoryId: repository.id,
+							branchName: sessionMode === "writable" ? branchRef : undefined,
+							baseBranchName: baseBranchRef || repository.baseBranch,
+						},
+					],
 				);
-				return;
-			}
-
-			this.logger.info(`GitHub workspace created at: ${workspace.path}`);
-
-			// Create a synthetic session for this GitHub PR comment
-			const issueMinimal: IssueMinimal = {
-				id: sessionKey,
-				identifier: `${extractRepoName(event)}#${prNumber}`,
-				title: prTitle || `PR #${prNumber}`,
-				branchName: branchRef,
-			};
-
-			// Create an internal agent session (no Linear session for GitHub)
-			const githubSessionId = `github-${event.deliveryId}`;
-			agentSessionManager.createCyrusAgentSession(
-				githubSessionId,
-				sessionKey,
-				issueMinimal,
-				workspace,
-				"github", // Don't stream activities to Linear for GitHub sources
-				[
-					{
-						repositoryId: repository.id,
-						branchName: branchRef,
-						baseBranchName: baseBranchRef ?? repository.baseBranch,
+				session.checkout = checkout;
+				session.sessionKey = prSessionKey;
+				this.sessionRepositories.set(githubSessionId, repository.id);
+				this.recordOpenedPrs(session, {
+					[repository.id]: {
+						slug: repoFullName,
+						prNumber,
+						url: prUrl,
 					},
-				],
-			);
-
-			// Register session-to-repo mapping and activity sink
-			this.sessionRepositories.set(githubSessionId, repository.id);
-			const activitySink = this.getActivitySinkForRepo(repository.id);
-			if (activitySink) {
-				agentSessionManager.setActivitySink(githubSessionId, activitySink);
+				});
 			}
 
-			const session = agentSessionManager.getSession(githubSessionId);
-			if (!session) {
-				this.logger.error(
-					`Failed to create session for GitHub webhook ${event.deliveryId}`,
-				);
-				return;
-			}
-
-			// Initialize session metadata
 			if (!session.metadata) {
 				session.metadata = {};
 			}
-
-			// Store GitHub-specific metadata for reply posting
 			session.metadata.commentId = String(extractCommentId(event));
 
-			// Build the system prompt for this GitHub PR session
-			const systemPrompt = isPullRequestReview
-				? this.buildGitHubChangeRequestSystemPrompt(
-						event,
-						branchRef,
-						taskInstructions,
-					)
-				: this.buildGitHubSystemPrompt(event, branchRef, taskInstructions);
+			const systemPrompt = this.buildGitHubSystemPrompt(
+				event,
+				branchRef,
+				taskInstructions,
+				sessionMode,
+				isFollowUp,
+			);
+			const allowedTools = this.buildAllowedTools(
+				sessionRepos,
+				undefined,
+				sessionMode,
+			);
+			const disallowedTools = this.buildDisallowedTools(
+				sessionRepos,
+				undefined,
+				sessionMode,
+			);
+			const allowedDirectories = [
+				...new Set([
+					...sessionRepos.map((r) => r.repositoryPath),
+					...this.gitService.getGitMetadataDirectoriesForWorkspace(
+						session.workspace,
+					),
+				]),
+			];
 
-			// Build allowed tools using the GitHub platform resolver, which honors
-			// `githubAllowedTools` on the workspace config and falls back to
-			// `GITHUB_DEFAULT_ALLOWED_TOOLS`.
-			const allowedTools =
-				this.toolPermissionResolver.buildGithubAllowedTools(repository);
-			const disallowedTools = this.buildDisallowedTools(repository);
-			const allowedDirectories: string[] = [repository.repositoryPath];
-
-			// Create agent runner using the standard config builder
 			const { config: runnerConfig, runnerType } =
 				await this.buildAgentRunnerConfig(
 					session,
 					repository,
-					githubSessionId,
+					session.id,
 					systemPrompt,
 					allowedTools,
 					allowedDirectories,
 					disallowedTools,
-					undefined, // resumeSessionId
-					undefined, // labels
-					undefined, // issueDescription
-					200, // maxTurns
-					undefined, // linearWorkspaceId
+					resumeSessionId,
+					undefined,
+					undefined,
+					200,
+					undefined,
 					this.buildSkillSessionContext(repository, undefined, session),
-					"github", // sessionPlatform → uses githubMcpConfigs override
+					"github",
+					sessionMode,
 				);
 
-			// A runner's start() promise can remain open after a successful turn
-			// (for example, warm Claude sessions). Advance the PR queue on the
-			// terminal result instead, so one held-open process cannot block later
-			// GitHub requests for the same worktree indefinitely.
-			const onMessage = runnerConfig.onMessage;
-			let githubReplyPosted = false;
-			let runner: IAgentRunner;
+			// Swap activity sink to NoopActivitySink for the GitHub turn so a
+			// Linear-originated build session never cross-posts raw output to Linear.
+			const previousSink = agentSessionManager.getActivitySink(session.id);
+			agentSessionManager.setActivitySink(
+				session.id,
+				new NoopActivitySink(`github-${repoFullName}#${prNumber}`),
+			);
+
+			const originalOnMessage = runnerConfig.onMessage;
+			let runner!: IAgentRunner;
 			runnerConfig.onMessage = async (message: SDKMessage) => {
 				try {
-					await onMessage?.(message);
+					await originalOnMessage?.(message);
 				} finally {
-					if (message.type === "result" && !githubReplyPosted) {
-						githubReplyPosted = true;
-						this.postGitHubReply(event, runner, repository).catch((error) => {
-							this.logger.error(
-								`Failed to post GitHub reply to ${repoFullName}#${prNumber}`,
-								error instanceof Error ? error : new Error(String(error)),
-							);
-						});
-						runner.completeStream?.();
-						if (hasReservedGitHubPrSlot && githubPrQueueKey) {
-							this.advanceGitHubPrQueue(githubPrQueueKey);
-							githubPrSlotReleased = true;
-						}
+					if (message.type === "result") {
+						runner?.completeStream?.();
 					}
 				}
 			};
 
 			runner = this.createRunnerForType(runnerType, runnerConfig);
-
-			// Store the runner in the session manager
-			agentSessionManager.addAgentRunner(githubSessionId, runner);
-
-			// Save persisted state
+			agentSessionManager.addAgentRunner(session.id, runner);
 			await this.savePersistedState();
 
 			this.emit(
 				"session:started",
-				sessionKey,
-				issueMinimal as unknown as Issue,
+				session.issueId ?? sessionKey,
+				(session.issue ?? {
+					id: sessionKey,
+					identifier: `${extractRepoName(event)}#${prNumber}`,
+					title: prTitle || `PR #${prNumber}`,
+					branchName: branchRef,
+				}) as unknown as Issue,
 				repository.id,
 			);
 
 			this.logger.info(
-				`Starting ${runnerType} runner for GitHub PR ${repoFullName}#${prNumber}`,
+				`${isFollowUp ? "Resuming" : "Starting"} ${sessionMode} ${runnerType} session ${session.id} for GitHub PR ${repoFullName}#${prNumber}`,
 			);
 
-			// Start the session and handle completion
-			try {
-				const sessionInfo = await runner.start(taskInstructions);
-				this.logger.info(`GitHub session started: ${sessionInfo.sessionId}`);
+			const userPrompt = isFollowUp
+				? `GitHub PR #${prNumber} (${repoFullName}) comment from @${commentAuthor} (${extractCommentUrl(event)}):\n\n${taskInstructions}`
+				: taskInstructions;
 
-				// A runner that exits before emitting a result still needs a reply.
-				if (!githubReplyPosted) {
-					githubReplyPosted = true;
-					await this.postGitHubReply(event, runner, repository);
+			try {
+				await runner.start(userPrompt);
+				await agentSessionManager.waitForPendingMessages(session.id);
+
+				const agentText = this.extractLastAssistantText(runner);
+
+				if (
+					sessionMode === "writable" &&
+					session.checkout?.mode === "writable" &&
+					this.gitHubAppTokenProvider
+				) {
+					const published = await publishWritableSessionChanges({
+						issue: {
+							identifier:
+								session.issue?.identifier ??
+								`${extractRepoName(event)}#${prNumber}`,
+							title: session.issue?.title ?? prTitle ?? `PR #${prNumber}`,
+						},
+						repositories: sessionRepos,
+						workspace: session.workspace,
+						checkout: session.checkout,
+						tokenProvider: this.gitHubAppTokenProvider,
+						existingPrs: session.openedPrs,
+						defaultCommitSubject: `Address feedback on ${repoFullName}#${prNumber}`,
+						createPrs: false,
+						logger: this.logger,
+					});
+					this.recordOpenedPrs(session, published.openedPrs);
+					const replyBody =
+						formatWritableFollowUpReply(agentText, published) ||
+						"Updated the pull request branch.";
+					await this.postGitHubReplyBody(event, replyBody, repository);
+				} else {
+					const replyBody =
+						agentText || "Task completed. Please review the response above.";
+					await this.postGitHubReplyBody(event, replyBody, repository);
 				}
 			} catch (error) {
+				let message = error instanceof Error ? error.message : String(error);
+				if (
+					error instanceof WritablePublishError &&
+					error.unpushedRepos.length > 0
+				) {
+					message = `${message}\n\nThe unpushed commit is kept on the local branch \`${error.branch}\` in ${error.unpushedRepos.join(", ")}.`;
+				}
 				this.logger.error(
-					`GitHub session error for ${repoFullName}#${prNumber}`,
-					error instanceof Error ? error : new Error(String(error)),
+					`GitHub session error for ${repoFullName}#${prNumber}: ${message}`,
 				);
+				await this.postGitHubReplyBody(
+					event,
+					`⚠️ Jingbong failed to process this request: ${message.slice(0, 1000)}`,
+					repository,
+				).catch(() => {});
 			} finally {
-				await this.savePersistedState();
+				if (previousSink) {
+					agentSessionManager.setActivitySink(session.id, previousSink);
+				}
+				await this.finishSessionRun(session.id);
 			}
 		} catch (error) {
 			this.logger.error(
@@ -1417,11 +1536,7 @@ export class EdgeWorker extends EventEmitter {
 				error instanceof Error ? error : new Error(String(error)),
 			);
 		} finally {
-			if (
-				hasReservedGitHubPrSlot &&
-				githubPrQueueKey &&
-				!githubPrSlotReleased
-			) {
+			if (hasReservedGitHubPrSlot && githubPrQueueKey) {
 				this.advanceGitHubPrQueue(githubPrQueueKey);
 			}
 			this.activeWebhookCount--;
@@ -1630,69 +1745,14 @@ Your base branch \`${branchName}\` has received ${commitCount} new commit(s). Co
 	}
 
 	/**
-	 * Create a git worktree for a GitHub PR branch.
-	 * If the worktree already exists for this branch, reuse it.
-	 */
-	private async createGitHubWorkspace(
-		repository: RepositoryConfig,
-		branchRef: string,
-		prNumber: number,
-	): Promise<{ path: string; isGitWorktree: boolean } | null> {
-		try {
-			// Use the GitService to create the worktree
-			// Create a synthetic issue-like object for the git service
-			const syntheticIssue = {
-				id: `github-pr-${prNumber}`,
-				identifier: `PR-${prNumber}`,
-				title: `PR #${prNumber}`,
-				description: null,
-				url: "",
-				branchName: branchRef,
-				assigneeId: null,
-				stateId: null,
-				teamId: null,
-				labelIds: [],
-				priority: 0,
-				createdAt: new Date(),
-				updatedAt: new Date(),
-				archivedAt: null,
-				state: Promise.resolve(undefined),
-				assignee: Promise.resolve(undefined),
-				team: Promise.resolve(undefined),
-				parent: Promise.resolve(undefined),
-				project: Promise.resolve(undefined),
-				labels: () => Promise.resolve({ nodes: [] }),
-				comments: () => Promise.resolve({ nodes: [] }),
-				attachments: () => Promise.resolve({ nodes: [] }),
-				children: () => Promise.resolve({ nodes: [] }),
-				inverseRelations: () => Promise.resolve({ nodes: [] }),
-				update: () =>
-					Promise.resolve({
-						success: true,
-						issue: undefined,
-						lastSyncId: 0,
-					}),
-			} as unknown as Issue;
-
-			return await this.gitService.createGitWorktree(syntheticIssue, [
-				repository,
-			]);
-		} catch (error) {
-			this.logger.error(
-				`Failed to create GitHub workspace for PR #${prNumber}`,
-				error instanceof Error ? error : new Error(String(error)),
-			);
-			return null;
-		}
-	}
-
-	/**
-	 * Build a system prompt for a GitHub PR comment session.
+	 * Build a system prompt for a GitHub PR session (read-only or isolated writable).
 	 */
 	private buildGitHubSystemPrompt(
 		event: GitHubCommentWebhookEvent,
 		branchRef: string,
 		taskInstructions: string,
+		mode: SessionMode = "readonly",
+		isFollowUp = false,
 	): string {
 		const repoFullName = extractRepoFullName(event);
 		const prNumber = extractPRNumber(event);
@@ -1700,7 +1760,21 @@ Your base branch \`${branchName}\` has received ${commitCount} new commit(s). Co
 		const commentAuthor = extractCommentAuthor(event);
 		const commentUrl = extractCommentUrl(event);
 
-		return `You are working on a GitHub Pull Request.
+		const modeInstructions =
+			mode === "writable"
+				? [
+						`- You are checked out on the PR branch \`${branchRef}\` in a writable session`,
+						`- Make the requested changes and run relevant tests/checks`,
+						`- Do not commit, push, switch branches, or run \`gh\` — leave your changes in the working tree; Jingbong will commit and push them as the GitHub App bot`,
+						`- Be concise in your response as it will be posted back to the GitHub PR`,
+					]
+				: [
+						`- You are in a read-only checkout of the PR branch \`${branchRef}\``,
+						`- You can read and search files to answer questions or review changes; you cannot modify files or push`,
+						`- Be concise in your response as it will be posted back to the GitHub PR`,
+					];
+
+		return `You are working on a GitHub Pull Request${isFollowUp ? " (continuing an existing session)" : ""}.
 
 ## Context
 - **Repository**: ${repoFullName}
@@ -1713,90 +1787,53 @@ Your base branch \`${branchName}\` has received ${commitCount} new commit(s). Co
 ${taskInstructions}
 
 ## Instructions
-- You are already checked out on the PR branch \`${branchRef}\`
-- Make changes directly to the code on this branch
-- After making changes, commit and push them to the branch
-- Be concise in your responses as they will be posted back to the GitHub PR`;
+${modeInstructions.join("\n")}`;
 	}
 
 	/**
-	 * Build a system prompt for a GitHub PR change request review session.
+	 * Extract the last assistant text (or terminal result text) from a runner.
 	 */
-	private buildGitHubChangeRequestSystemPrompt(
-		event: GitHubCommentWebhookEvent,
-		branchRef: string,
-		reviewBody: string,
-	): string {
-		const repoFullName = extractRepoFullName(event);
-		const prNumber = extractPRNumber(event);
-		const prTitle = extractPRTitle(event);
-		const commentAuthor = extractCommentAuthor(event);
-		const commentUrl = extractCommentUrl(event);
-
-		const hasReviewBody = reviewBody.trim().length > 0;
-
-		const taskSection = hasReviewBody
-			? `## Reviewer Feedback
-${reviewBody}
-
-## Instructions
-- Read the PR diff and the reviewer's feedback above to understand all requested changes
-- You are already checked out on the PR branch \`${branchRef}\`
-- Address all the reviewer's feedback and make the necessary changes
-- After making changes, commit and push them to the branch
-- Respond with a concise summary of the changes you made`
-			: `## Instructions
-- The reviewer has requested changes but did not leave a summary comment
-- Use \`gh api repos/${repoFullName}/pulls/${prNumber}/reviews\` to read the review comments and understand what changes are needed
-- You are already checked out on the PR branch \`${branchRef}\`
-- Address all the reviewer's feedback and make the necessary changes
-- After making changes, commit and push them to the branch
-- Respond with a concise summary of the changes you made`;
-
-		return `You are working on a GitHub Pull Request that has received a change request review.
-
-## Context
-- **Repository**: ${repoFullName}
-- **PR**: #${prNumber} - ${prTitle || "Untitled"}
-- **Branch**: ${branchRef}
-- **Reviewer**: @${commentAuthor}
-- **Review URL**: ${commentUrl}
-
-${taskSection}`;
+	private extractLastAssistantText(runner: IAgentRunner): string | undefined {
+		const messages = runner.getMessages?.() ?? [];
+		const lastResult = [...messages]
+			.reverse()
+			.find((m) => m.type === "result") as
+			| { result?: string; is_error?: boolean }
+			| undefined;
+		if (lastResult && !lastResult.is_error && lastResult.result?.trim()) {
+			return lastResult.result.trim();
+		}
+		const lastAssistantMessage = [...messages]
+			.reverse()
+			.find((m) => m.type === "assistant");
+		if (
+			lastAssistantMessage &&
+			lastAssistantMessage.type === "assistant" &&
+			"message" in lastAssistantMessage
+		) {
+			const msg = lastAssistantMessage as {
+				message: { content: Array<{ type: string; text?: string }> };
+			};
+			const textBlocks = (msg.message.content ?? [])
+				.filter((block) => block.type === "text" && block.text)
+				.map((block) => block.text!.trim())
+				.filter(Boolean);
+			if (textBlocks.length > 0) {
+				return textBlocks.join("\n\n");
+			}
+		}
+		return undefined;
 	}
 
 	/**
-	 * Post a reply back to the GitHub PR comment after the session completes.
+	 * Post a reply body back to the GitHub PR comment or review comment thread.
 	 */
-	private async postGitHubReply(
+	private async postGitHubReplyBody(
 		event: GitHubCommentWebhookEvent,
-		runner: IAgentRunner,
+		body: string,
 		repository: RepositoryConfig,
 	): Promise<void> {
 		try {
-			// Get the last assistant message from the runner as the summary
-			const messages = runner.getMessages();
-			const lastAssistantMessage = [...messages]
-				.reverse()
-				.find((m) => m.type === "assistant");
-
-			let summary = "Task completed. Please review the changes on this branch.";
-			if (
-				lastAssistantMessage &&
-				lastAssistantMessage.type === "assistant" &&
-				"message" in lastAssistantMessage
-			) {
-				const msg = lastAssistantMessage as {
-					message: { content: Array<{ type: string; text?: string }> };
-				};
-				const textBlock = msg.message.content?.find(
-					(block) => block.type === "text" && block.text,
-				);
-				if (textBlock?.text) {
-					summary = textBlock.text;
-				}
-			}
-
 			const owner = extractRepoOwner(event);
 			const repo = extractRepoName(event);
 			const prNumber = extractPRNumber(event);
@@ -1814,29 +1851,27 @@ ${taskSection}`;
 					"Cannot post GitHub reply: no installation token or GITHUB_TOKEN configured",
 				);
 				this.logger.debug(
-					`Would have posted reply to ${owner}/${repo}#${prNumber} (comment ${commentId}): ${summary}`,
+					`Would have posted reply to ${owner}/${repo}#${prNumber} (comment ${commentId}): ${body}`,
 				);
 				return;
 			}
 
 			if (event.eventType === "pull_request_review_comment") {
-				// Reply to the specific review comment thread
 				await this.gitHubCommentService.postReviewCommentReply({
 					token,
 					owner,
 					repo,
 					pullNumber: prNumber,
 					commentId,
-					body: summary,
+					body,
 				});
 			} else {
-				// Post as a regular issue comment on the PR
 				await this.gitHubCommentService.postIssueComment({
 					token,
 					owner,
 					repo,
 					issueNumber: prNumber,
-					body: summary,
+					body,
 				});
 			}
 
