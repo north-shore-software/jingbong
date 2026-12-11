@@ -139,7 +139,7 @@ export class SelfAuthCommand extends BaseCommand {
 			const redirectUri = `${baseUrl}/callback`;
 			// https://linear.app/developers/oauth-2-0-authentication
 			// https://linear.app/developers/oauth-actor-authorization
-			const oauthUrl = `https://linear.app/oauth/authorize?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=read,write&actor=app`;
+			const oauthUrl = `https://linear.app/oauth/authorize?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=read,write,app:mentionable&actor=app`;
 
 			this.server = Fastify({ logger: false });
 

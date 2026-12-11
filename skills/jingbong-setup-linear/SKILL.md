@@ -78,7 +78,8 @@ const manifest = {
 		enabled: true,
 		url: `${baseUrl}/linear-webhook`,
 		resourceTypes: [
-			"AgentSessionEvent",
+			"Comment",
+			"Reaction",
 			"AppUserNotification",
 			"PermissionChange",
 			"Issue",

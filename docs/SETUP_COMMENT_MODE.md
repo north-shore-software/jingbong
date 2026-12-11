@@ -7,14 +7,14 @@ covers what the host running Jingbong needs.
 
 ## Linear
 
-- Authorize the Linear OAuth app with `scope=read,write&actor=app` and no
-  `app:mentionable` or `app:assignable` scope (`jingbong self-auth-linear` does this).
-  With those scopes Linear opens an agent session on every mention.
-  Without them, Jingbong can no longer be assigned issues or picked from the
-  @-mention menu, so people type `@jingbong` themselves.
-- Enable the **Comment** and **Reaction** webhooks on the OAuth app.
-  Reactions on Jingbong's own comments also arrive as `AppUserNotification`
-  webhooks.
+- Authorize the Linear OAuth app with `scope=read,write,app:mentionable&actor=app`
+  and no `app:assignable` scope (`jingbong self-auth-linear` does this). This
+  makes Jingbong appear in the `@`-mention autocomplete menu without appearing
+  in the issue assignee/delegate menu.
+- Enable the **Comment**, **Reaction**, and **Inbox notifications**
+  (`AppUserNotification`) webhooks on the OAuth app, and leave **Agent session
+  events** (`AgentSessionEvent`) disabled so mentions stay ordinary comment
+  threads instead of opening Linear agent sessions.
 
 ## Runner
 
