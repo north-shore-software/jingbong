@@ -52,7 +52,16 @@ export default defineConfig({
 			customCss: ["./src/styles/custom.css"],
 			sidebar: [
 				{ label: "Overview", slug: "docs" },
-				{ label: "User Guide", slug: "docs/user-guide" },
+				{
+					label: "Using Jingbong",
+					items: [
+						{ label: "How to interact", slug: "docs/interacting" },
+						{ label: "Skills & commands", slug: "docs/skills" },
+						{ label: "Sessions & checkouts", slug: "docs/sessions" },
+						{ label: "GitHub PRs", slug: "docs/github" },
+					],
+				},
+				{ label: "Worked flows", slug: "docs/flows" },
 				{ label: "Setup", slug: "docs/setup" },
 			],
 		}),
