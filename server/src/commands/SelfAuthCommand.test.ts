@@ -270,6 +270,9 @@ describe("SelfAuthCommand", () => {
 			expect(mocks.mockOpen).toHaveBeenCalledWith(
 				expect.stringContaining("client_id=test-client-id"),
 			);
+			expect(mocks.mockOpen).toHaveBeenCalledWith(
+				expect.stringContaining("scope=read,write,app:mentionable&actor=app"),
+			);
 		});
 
 		it("should handle OAuth error response", async () => {

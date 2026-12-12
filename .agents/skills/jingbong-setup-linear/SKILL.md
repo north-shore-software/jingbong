@@ -78,7 +78,8 @@ const manifest = {
 		enabled: true,
 		url: `${baseUrl}/linear-webhook`,
 		resourceTypes: [
-			"AgentSessionEvent",
+			"Comment",
+			"Reaction",
 			"AppUserNotification",
 			"PermissionChange",
 			"Issue",
@@ -122,7 +123,7 @@ Review only non-secret fields:
 - Developer URL is `https://github.com/north-shore-software/jingbong`
 - Redirect callback URLs contains `<JINGBONG_BASE_URL>/callback`
 - Webhook is enabled with URL `<JINGBONG_BASE_URL>/linear-webhook`
-- Event types include Agent session events, Inbox notifications, Permission changes, and Issues
+- Event types include Comments, Reactions, Inbox notifications, Permission changes, and Issues (leave Agent session events disabled)
 - Public/distribution is private or disabled
 
 If the user is not signed in, pause and ask them to sign in. After review, click **Create**. **Do NOT screenshot credential pages or attempt to scrape secrets.** Proceed to Step 4.
@@ -162,7 +163,7 @@ Guide the user through manual creation:
 >    - **Redirect callback URLs:** `<JINGBONG_BASE_URL>/callback`
 >    - **Webhook URL:** `<JINGBONG_BASE_URL>/linear-webhook`
 >    - **Webhook:** ✓ enabled
->    - **Event types:** ✓ Agent session events, ✓ Inbox notifications, ✓ Permission changes, ✓ Issues
+>    - **Event types:** ✓ Comments, ✓ Reactions, ✓ Inbox notifications, ✓ Permission changes, ✓ Issues (✗ leave Agent session events disabled)
 >    - **Public:** ✗ leave disabled (this is a private self-hosted app)
 >
 > 3. Click **Create**
