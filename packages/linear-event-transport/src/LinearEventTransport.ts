@@ -4,9 +4,8 @@ import {
 	type LinearWebhookPayload,
 } from "@linear/sdk/webhooks";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import type { IAgentEventTransport, TranslationContext } from "jingbong-core";
+import type { IAgentEventTransport } from "jingbong-core";
 import { createLogger, type ILogger, ipMatchesAllowlist } from "jingbong-core";
-import { LinearMessageTranslator } from "./LinearMessageTranslator.js";
 import type {
 	LinearEventTransportConfig,
 	LinearEventTransportEvents,
@@ -37,31 +36,15 @@ export class LinearEventTransport
 	private config: LinearEventTransportConfig;
 	private linearWebhookClient: LinearWebhookClient | null = null;
 	private logger: ILogger;
-	private messageTranslator: LinearMessageTranslator;
-	private translationContext: TranslationContext;
 
-	constructor(
-		config: LinearEventTransportConfig,
-		logger?: ILogger,
-		translationContext?: TranslationContext,
-	) {
+	constructor(config: LinearEventTransportConfig, logger?: ILogger) {
 		super();
 		this.config = config;
 		this.logger = logger ?? createLogger({ component: "LinearEventTransport" });
-		this.messageTranslator = new LinearMessageTranslator();
-		this.translationContext = translationContext ?? {};
 
 		if (config.secret) {
 			this.linearWebhookClient = new LinearWebhookClient(config.secret);
 		}
-	}
-
-	/**
-	 * Set the translation context for message translation.
-	 * This allows setting Linear API tokens and other context after construction.
-	 */
-	setTranslationContext(context: TranslationContext): void {
-		this.translationContext = { ...this.translationContext, ...context };
 	}
 
 	/**
@@ -158,7 +141,6 @@ export class LinearEventTransport
 			const payload = request.body as LinearWebhookPayload;
 
 			this.emit("event", payload);
-			this.emitMessage(payload);
 
 			reply.code(200).send({ success: true });
 		} catch (error) {
@@ -168,23 +150,6 @@ export class LinearEventTransport
 			}
 			this.logger.error("Linear webhook verification failed", err);
 			reply.code(401).send({ error: "Invalid webhook signature" });
-		}
-	}
-
-	/**
-	 * Translate and emit an internal message from a webhook payload.
-	 * Only emits if translation succeeds; logs debug message on failure.
-	 */
-	private emitMessage(payload: LinearWebhookPayload): void {
-		const result = this.messageTranslator.translate(
-			payload,
-			this.translationContext,
-		);
-
-		if (result.success) {
-			this.emit("message", result.message);
-		} else {
-			this.logger.debug(`Message translation skipped: ${result.reason}`);
 		}
 	}
 }

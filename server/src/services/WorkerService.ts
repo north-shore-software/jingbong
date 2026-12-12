@@ -54,13 +54,8 @@ export class WorkerService {
 	 */
 	async startEdgeWorker(params: {
 		repositories: RepositoryConfig[];
-		onOAuthCallback?: (
-			token: string,
-			workspaceId: string,
-			workspaceName: string,
-		) => Promise<void>;
 	}): Promise<void> {
-		const { repositories, onOAuthCallback } = params;
+		const { repositories } = params;
 
 		// Determine if using external host
 		const isExternalHost =
@@ -126,9 +121,6 @@ export class WorkerService {
 				DEFAULT_SERVER_PORT,
 			),
 			serverHost: isExternalHost ? "0.0.0.0" : "localhost",
-			handlers: {
-				onOAuthCallback,
-			},
 		};
 
 		// Create and start EdgeWorker

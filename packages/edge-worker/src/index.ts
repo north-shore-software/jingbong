@@ -4,7 +4,6 @@ export { getAllTools, readOnlyTools } from "jingbong-claude-runner";
 export type {
 	EdgeConfig,
 	EdgeWorkerConfig,
-	OAuthCallbackHandler,
 	RepositoryConfig,
 	SessionCheckout,
 	UserAccessControlConfig,

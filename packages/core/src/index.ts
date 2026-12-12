@@ -1,14 +1,4 @@
 // Logging
-export type {
-	ILogger,
-	LogContext,
-	LogEventAttributes,
-} from "./logging/index.js";
-export { createLogger, LogLevel } from "./logging/index.js";
-
-// export { Session } from './Session.js'
-// export type { SessionOptions, , NarrativeItem } from './Session.js'
-// export { ClaudeSessionManager as SessionManager } from './ClaudeSessionManager.js'
 
 // Agent Runner types
 export type {
@@ -36,8 +26,7 @@ export type {
 	SDKUserMessage,
 	SessionCronSummary,
 } from "./agent-runner-types.js";
-// Per-platform default allowed tools — single source of truth for cyrus-hosted
-// and self-host configurations alike.
+// Per-platform default allowed tools
 export type { AllowedToolsPlatform } from "./allowed-tools-defaults.js";
 export {
 	GITHUB_DEFAULT_ALLOWED_TOOLS,
@@ -52,7 +41,6 @@ export type {
 	EdgeWorkerConfig,
 	LinearWorkspaceConfig,
 	NetworkPolicy,
-	OAuthCallbackHandler,
 	OpenCodeConfigOverrides,
 	OpenCodeStateScope,
 	RepoSetupHookEvent,
@@ -142,12 +130,8 @@ export {
 	AgentActivitySignal,
 	AgentSessionStatus,
 	AgentSessionType,
-	isAgentSessionCreatedEvent,
 	isAgentSessionCreatedWebhook,
-	isAgentSessionPromptedEvent,
 	isAgentSessionPromptedWebhook,
-	isCommentMentionEvent,
-	isIssueAssignedEvent,
 	isIssueAssignedWebhook,
 	isIssueCommentMentionWebhook,
 	isIssueDeletedWebhook,
@@ -155,9 +139,7 @@ export {
 	isIssueStateChangeWebhook,
 	isIssueStateIdUpdateWebhook,
 	isIssueTitleOrDescriptionUpdateWebhook,
-	isIssueUnassignedEvent,
 	isIssueUnassignedWebhook,
-	isNewCommentEvent,
 } from "./issue-tracker/index.js";
 export type {
 	BaseBranchResolution,
@@ -173,51 +155,13 @@ export type {
 	Workspace,
 	WritableRepoCheckout,
 } from "./JingbongAgentSession.js";
-// Internal Message Bus
 export type {
-	ContentChanges,
-	ContentUpdateMessage,
-	GitHubPlatformRef,
-	GitHubSessionStartPlatformData,
-	GitHubUserPromptPlatformData,
-	GuidanceItem,
-	IMessageTranslator,
-	InternalMessage,
-	InternalMessageBase,
-	IssueStateChangeMessage,
-	LinearContentUpdatePlatformData,
-	LinearIssueStateChangePlatformData,
-	LinearPlatformRef,
-	LinearSessionStartPlatformData,
-	LinearStopSignalPlatformData,
-	LinearUnassignPlatformData,
-	LinearUserPromptPlatformData,
-	MessageAction,
-	MessageAuthor,
-	MessageSource,
-	SessionStartMessage,
-	StopSignalMessage,
-	TranslationContext,
-	TranslationResult,
-	UnassignMessage,
-	UserPromptMessage,
-} from "./messages/index.js";
-export {
-	hasGitHubSessionStartPlatformData,
-	hasGitHubUserPromptPlatformData,
-	hasLinearSessionStartPlatformData,
-	hasLinearUserPromptPlatformData,
-	isContentUpdateMessage,
-	isGitHubMessage,
-	isIssueStateChangeMessage,
-	isLinearMessage,
-	isSessionStartMessage,
-	isStopSignalMessage,
-	isUnassignMessage,
-	isUserPromptMessage,
-} from "./messages/index.js";
-// Linear adapters have been moved to jingbong-linear-event-transport package
-// Import them directly from that package instead of from jingbong-core
+	ILogger,
+	LogContext,
+	LogEventAttributes,
+} from "./logging/index.js";
+export { createLogger, LogLevel } from "./logging/index.js";
+// Linear adapters live in the jingbong-linear-event-transport package.
 export type {
 	SerializableEdgeWorkerState,
 	SerializedJingbongAgentSession,
@@ -240,6 +184,3 @@ export {
 	LINEAR_WEBHOOK_IPS,
 	WebhookIpValidator,
 } from "./security/index.js";
-// Platform-agnostic webhook type aliases - exported from issue-tracker
-// These are now defined in issue-tracker/types.ts as aliases to Linear SDK webhook types
-// EdgeWorker and other high-level code should use these generic names via issue-tracker exports

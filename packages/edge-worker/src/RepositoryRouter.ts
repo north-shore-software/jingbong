@@ -1,5 +1,4 @@
 import {
-	AgentActivitySignal,
 	type AgentSessionCreatedWebhook,
 	type AgentSessionPromptedWebhook,
 	createLogger,
@@ -31,14 +30,6 @@ export type RepositoryRoutingResult =
 	| { type: "none" };
 
 /**
- * Pending repository selection data
- */
-export interface PendingRepositorySelection {
-	issueId: string;
-	workspaceRepos: RepositoryConfig[];
-}
-
-/**
  * Repository router dependencies
  */
 export interface RepositoryRouterDeps {
@@ -60,19 +51,14 @@ export interface RepositoryRouterDeps {
 
 /**
  * RepositoryRouter handles all repository routing logic including:
- * - Multi-priority routing (labels, projects, teams)
+ * - Multi-priority routing (description tags, labels, projects, teams, catch-all)
  * - Issue-to-repository caching
- * - Repository selection UI via Linear elicitation
- * - Selection response handling
  *
  * This class was extracted from EdgeWorker to improve modularity and testability.
  */
 export class RepositoryRouter {
 	/** Cache mapping issue IDs to selected repository IDs (array for multi-repo) */
 	private issueRepositoryCache = new Map<string, string[]>();
-
-	/** Pending repository selections awaiting user response */
-	private pendingSelections = new Map<string, PendingRepositorySelection>();
 
 	private logger: ILogger;
 
@@ -603,170 +589,6 @@ export class RepositoryRouter {
 			this.logger.debug(`Failed to fetch project for issue ${issueId}:`, error);
 			return [];
 		}
-	}
-
-	/**
-	 * Elicit user repository selection - post elicitation to Linear
-	 */
-	async elicitUserRepositorySelection(
-		webhook: AgentSessionCreatedWebhook,
-		workspaceRepos: RepositoryConfig[],
-	): Promise<void> {
-		const { agentSession } = webhook;
-		const agentSessionId = agentSession.id;
-		const { issue } = agentSession;
-
-		if (!issue) {
-			this.logger.error("Cannot elicit repository selection without issue");
-			return;
-		}
-
-		this.logger.info(
-			`Posting repository selection elicitation for issue ${issue.identifier}`,
-		);
-
-		// Store pending selection
-		this.pendingSelections.set(agentSessionId, {
-			issueId: issue.id,
-			workspaceRepos,
-		});
-
-		// Validate we have repositories to offer
-		const firstRepo = workspaceRepos[0];
-		if (!firstRepo) {
-			this.logger.error("No repositories available for selection elicitation");
-			return;
-		}
-
-		// Get issue tracker for the workspace
-		const issueTracker = this.deps.getIssueTracker(webhook.organizationId);
-		if (!issueTracker) {
-			this.logger.error(
-				`No issue tracker found for workspace ${webhook.organizationId}`,
-			);
-			return;
-		}
-
-		// Create repository options
-		const options = workspaceRepos.map((repo) => ({
-			value: repo.githubUrl || repo.name,
-		}));
-
-		// Post elicitation activity
-		try {
-			await issueTracker.createAgentActivity({
-				agentSessionId,
-				content: {
-					type: "elicitation",
-					body: "Which repository should I work in for this issue?",
-				},
-				signal: AgentActivitySignal.Select,
-				signalMetadata: { options },
-			});
-
-			this.logger.info(
-				`Posted repository selection elicitation with ${options.length} options`,
-			);
-		} catch (error) {
-			this.logger.error(
-				`Failed to post repository selection elicitation:`,
-				error,
-			);
-
-			await this.postRepositorySelectionError(
-				agentSessionId,
-				issueTracker,
-				error,
-			);
-
-			this.pendingSelections.delete(agentSessionId);
-		}
-	}
-
-	/**
-	 * Post error activity when repository selection fails
-	 */
-	private async postRepositorySelectionError(
-		agentSessionId: string,
-		issueTracker: IIssueTrackerService,
-		error: unknown,
-	): Promise<void> {
-		const errorObj = error as Error;
-		const errorMessage = errorObj?.message || String(error);
-
-		try {
-			await issueTracker.createAgentActivity({
-				agentSessionId,
-				content: {
-					type: "error",
-					body: `Failed to display repository selection: ${errorMessage}`,
-				},
-			});
-			this.logger.info(
-				`Posted error activity for repository selection failure`,
-			);
-		} catch (postError) {
-			this.logger.error(
-				`Failed to post error activity (may be due to same underlying issue):`,
-				postError,
-			);
-		}
-	}
-
-	/**
-	 * Select repository from user response
-	 * Returns the selected repository or null if webhook should not be processed further
-	 */
-	async selectRepositoryFromResponse(
-		agentSessionId: string,
-		selectedRepositoryName: string,
-	): Promise<RepositoryConfig | null> {
-		const pendingData = this.pendingSelections.get(agentSessionId);
-		if (!pendingData) {
-			this.logger.debug(
-				`No pending repository selection found for agent session ${agentSessionId}`,
-			);
-			return null;
-		}
-
-		// Remove from pending map
-		this.pendingSelections.delete(agentSessionId);
-
-		// Linear turns a pasted URL reply into a markdown link: [url](<url>)
-		const reply = selectedRepositoryName
-			.trim()
-			.replace(/^\[([^\]]+)\]\(<?[^)>]*>?\)$/, "$1");
-
-		// Find selected repository by GitHub URL or name
-		const selectedRepo = pendingData.workspaceRepos.find(
-			(repo) => repo.githubUrl === reply || repo.name === reply,
-		);
-
-		// Fallback to first repository if not found
-		const repository = selectedRepo || pendingData.workspaceRepos[0];
-		if (!repository) {
-			this.logger.error(
-				`No repository found for selection: ${selectedRepositoryName}`,
-			);
-			return null;
-		}
-
-		if (!selectedRepo) {
-			this.logger.info(
-				`Repository "${selectedRepositoryName}" not found, falling back to ${repository.name}`,
-			);
-		} else {
-			this.logger.info(`User selected repository: ${repository.name}`);
-		}
-
-		return repository;
-	}
-
-	/**
-	 * Check if there's a pending repository selection for this agent session
-	 */
-	hasPendingSelection(agentSessionId: string): boolean {
-		return this.pendingSelections.has(agentSessionId);
 	}
 
 	/**

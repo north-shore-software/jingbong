@@ -57,15 +57,6 @@ export function resolvePath(path: string): string {
 	return resolve(path);
 }
 
-/**
- * OAuth callback handler type
- */
-export type OAuthCallbackHandler = (
-	token: string,
-	workspaceId: string,
-	workspaceName: string,
-) => Promise<void>;
-
 export type RepoSetupHookStatus = "started" | "succeeded" | "failed";
 
 export interface RepoSetupHookEvent {
@@ -158,9 +149,6 @@ export interface EdgeWorkerRuntimeConfig {
 
 		/** Called on errors */
 		onError?: (error: Error, context?: unknown) => void;
-
-		/** Called when OAuth callback is received */
-		onOAuthCallback?: OAuthCallbackHandler;
 	};
 }
 

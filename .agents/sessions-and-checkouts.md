@@ -146,7 +146,7 @@ the same session model.
   back to an empty directory with `isGitWorktree: false`.
 - Layout: 1 repo → the worktree is the workspace; N repos → a parent folder
   with one worktree per repo, named after the repo (`workspace.repoPaths`).
-- Cleanup: `handleIssueStateChangeMessage` (issue Done or Canceled) calls
+- Cleanup: `handleIssueTerminalState` (issue Done, Canceled, or Deleted) calls
   `GitService.deleteWorktree(<ISSUE-ID>)` under
   `getDefaultWorktreesDir(jingbongHome)`.
 - Sessions are persisted whole by `AgentSessionManager.serializeState` (minus

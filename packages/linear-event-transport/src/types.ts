@@ -3,7 +3,7 @@
  */
 
 import type { FastifyInstance } from "fastify";
-import type { AgentEvent, InternalMessage } from "jingbong-core";
+import type { AgentEvent } from "jingbong-core";
 
 /**
  * Configuration for LinearEventTransport
@@ -21,10 +21,8 @@ export interface LinearEventTransportConfig {
  * Events emitted by LinearEventTransport
  */
 export interface LinearEventTransportEvents {
-	/** Emitted when a webhook is received and verified (legacy) */
+	/** Emitted when a webhook is received and verified */
 	event: (event: AgentEvent) => void;
-	/** Emitted when a unified internal message is received */
-	message: (message: InternalMessage) => void;
 	/** Emitted when an error occurs */
 	error: (error: Error) => void;
 }

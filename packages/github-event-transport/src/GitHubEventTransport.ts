@@ -1,9 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { EventEmitter } from "node:events";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import type { TranslationContext } from "jingbong-core";
 import { createLogger, type ILogger, ipMatchesAllowlist } from "jingbong-core";
-import { GitHubMessageTranslator } from "./GitHubMessageTranslator.js";
 import type {
 	GitHubEventTransportConfig,
 	GitHubEventTransportEvents,
@@ -41,26 +39,11 @@ export declare interface GitHubEventTransport {
 export class GitHubEventTransport extends EventEmitter {
 	private config: GitHubEventTransportConfig;
 	private logger: ILogger;
-	private messageTranslator: GitHubMessageTranslator;
-	private translationContext: TranslationContext;
 
-	constructor(
-		config: GitHubEventTransportConfig,
-		logger?: ILogger,
-		translationContext?: TranslationContext,
-	) {
+	constructor(config: GitHubEventTransportConfig, logger?: ILogger) {
 		super();
 		this.config = config;
 		this.logger = logger ?? createLogger({ component: "GitHubEventTransport" });
-		this.messageTranslator = new GitHubMessageTranslator();
-		this.translationContext = translationContext ?? {};
-	}
-
-	/**
-	 * Set the translation context for message translation.
-	 */
-	setTranslationContext(context: TranslationContext): void {
-		this.translationContext = { ...this.translationContext, ...context };
 	}
 
 	/**
@@ -209,26 +192,8 @@ export class GitHubEventTransport extends EventEmitter {
 		this.logger.info(`Received ${eventType} webhook (delivery: ${deliveryId})`);
 
 		this.emit("event", webhookEvent);
-		this.emitMessage(webhookEvent);
 
 		reply.code(200).send({ success: true });
-	}
-
-	/**
-	 * Translate and emit an internal message from a webhook payload.
-	 * Only emits if translation succeeds; logs debug message on failure.
-	 */
-	private emitMessage(event: GitHubWebhookEvent): void {
-		const result = this.messageTranslator.translate(
-			event,
-			this.translationContext,
-		);
-
-		if (result.success) {
-			this.emit("message", result.message);
-		} else {
-			this.logger.debug(`Message translation skipped: ${result.reason}`);
-		}
 	}
 
 	/**

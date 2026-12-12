@@ -72,7 +72,6 @@ describe("WorkerService", () => {
 	async function startService(edgeConfig: EdgeConfig) {
 		await createWorkerService(edgeConfig).startEdgeWorker({
 			repositories: [repository],
-			onOAuthCallback: vi.fn(),
 		});
 
 		expect(edgeWorkerInstances).toHaveLength(1);

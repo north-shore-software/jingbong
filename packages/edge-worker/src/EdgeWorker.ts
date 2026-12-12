@@ -27,10 +27,8 @@ import type {
 	IAgentRunner,
 	IIssueTrackerService,
 	ILogger,
-	InternalMessage,
 	Issue,
 	IssueMinimal,
-	IssueStateChangeMessage,
 	IssueUpdateWebhook,
 	JingbongAgentSession,
 	OpenedPullRequest,
@@ -44,7 +42,6 @@ import {
 	AgentActivityContentType,
 	createLogger,
 	isIssueDeletedWebhook,
-	isIssueStateChangeMessage,
 	isIssueStateChangeWebhook,
 	isIssueTitleOrDescriptionUpdateWebhook,
 	PersistenceManager,
@@ -621,15 +618,10 @@ export class EdgeWorker extends EventEmitter {
 				: undefined,
 		});
 
-		// Listen for legacy webhook events (deprecated, kept for backward compatibility)
+		// Listen for verified Linear webhook events
 		this.linearEventTransport.on("event", (event: AgentEvent) => {
 			const repos = Array.from(this.repositories.values());
 			this.handleWebhook(event as unknown as Webhook, repos);
-		});
-
-		// Listen for unified internal messages (new message bus)
-		this.linearEventTransport.on("message", (message: InternalMessage) => {
-			this.handleMessage(message);
 		});
 
 		// Listen for errors
@@ -707,7 +699,7 @@ export class EdgeWorker extends EventEmitter {
 				: undefined,
 		});
 
-		// Listen for legacy GitHub webhook events (deprecated, kept for backward compatibility)
+		// Listen for verified GitHub webhook events (PR comments, reviews, pushes)
 		this.gitHubEventTransport.on("event", (event: GitHubWebhookEvent) => {
 			// Route push events to the base branch notification handler
 			if (event.eventType === "push") {
@@ -729,11 +721,6 @@ export class EdgeWorker extends EventEmitter {
 					);
 				},
 			);
-		});
-
-		// Listen for unified internal messages (new message bus)
-		this.gitHubEventTransport.on("message", (message: InternalMessage) => {
-			this.handleMessage(message);
 		});
 
 		// Listen for errors
@@ -2174,13 +2161,16 @@ ${modeInstructions.join("\n")}`;
 			}
 			// Route remaining Linear webhooks. Linear agent-session delegation/prompt
 			// webhooks are not used in Jingbong (all Linear interaction is via comments).
-			if (
-				isIssueStateChangeWebhook(webhook) ||
-				isIssueDeletedWebhook(webhook)
-			) {
-				// Terminal state changes & deletions are handled via the message bus
-				// (handleIssueStateChangeMessage) as a worktree cleanup backstop.
-				return;
+			if (isIssueStateChangeWebhook(webhook)) {
+				const issue = webhook.notification?.issue;
+				if (issue) {
+					await this.handleIssueTerminalState(issue.id, issue.identifier);
+				}
+			} else if (isIssueDeletedWebhook(webhook)) {
+				const issue = webhook.data;
+				if (issue) {
+					await this.handleIssueTerminalState(issue.id, issue.identifier);
+				}
 			} else if (isIssueTitleOrDescriptionUpdateWebhook(webhook)) {
 				// Handle issue title/description/attachments updates - feed changes into active session
 				await this.handleIssueContentUpdate(webhook);
@@ -2204,65 +2194,21 @@ ${modeInstructions.join("\n")}`;
 		}
 	}
 
-	// ============================================================================
-	// INTERNAL MESSAGE BUS HANDLERS
-	// ============================================================================
-	// These handlers process unified InternalMessage types from the message bus.
-	// They provide a platform-agnostic interface for handling events from
-	// Linear, GitHub, and other platforms.
-	// ============================================================================
-
 	/**
-	 * Handle unified internal messages from the message bus.
-	 * This is the new entry point for processing events from all platforms.
-	 *
-	 * Note: For now, this runs in parallel with legacy webhook handlers.
-	 * Once migration is complete, legacy handlers will be removed.
-	 */
-	private async handleMessage(message: InternalMessage): Promise<void> {
-		// NOTE: activeWebhookCount is NOT tracked here because legacy webhook handlers
-		// already increment/decrement it for every event. Counting here would double-count.
-		// TODO: When legacy handlers are removed, restore activeWebhookCount tracking here.
-
-		// Log verbose message info if enabled
-		if (process.env.JINGBONG_WEBHOOK_DEBUG === "true") {
-			this.logger.debug(
-				`Internal message received: ${message.source}/${message.action}`,
-				JSON.stringify(message, null, 2),
-			);
-		}
-
-		try {
-			if (isIssueStateChangeMessage(message)) {
-				await this.handleIssueStateChangeMessage(message);
-			}
-		} catch (error) {
-			this.logger.error(
-				`Failed to process message: ${message.source}/${message.action}`,
-				error,
-			);
-			// Don't re-throw message processing errors to prevent application crashes
-		}
-	}
-
-	/**
-	 * Handle issue state change message (terminal state reached).
+	 * Handle an issue reaching a terminal state (Done, Canceled, or Deleted).
 	 * Stops active sessions and deletes worktrees for the issue.
 	 */
-	private async handleIssueStateChangeMessage(
-		message: IssueStateChangeMessage,
+	private async handleIssueTerminalState(
+		issueId: string,
+		issueIdentifier: string,
 	): Promise<void> {
-		this.logger.info(
-			`[MessageBus] Issue reached terminal state: ${message.workItemIdentifier}`,
-		);
-
-		const issueId = message.workItemId;
+		this.logger.info(`Issue reached terminal state: ${issueIdentifier}`);
 
 		// Stop all active sessions for this issue
 		const sessions = this.agentSessionManager.getSessionsByIssueId(issueId);
 		for (const session of sessions) {
 			this.logger.info(
-				`Stopping agent runner for ${message.workItemIdentifier} (issue terminal)`,
+				`Stopping agent runner for ${issueIdentifier} (issue terminal)`,
 			);
 			this.agentSessionManager.requestSessionStop(session.id);
 			session.agentRunner?.stop();
@@ -2273,7 +2219,7 @@ ${modeInstructions.join("\n")}`;
 		for (const session of sessions) {
 			await this.agentSessionManager.createResponseActivity(
 				session.id,
-				`Session stopped — ${message.workItemIdentifier} was marked as Done or Canceled.`,
+				`Session stopped — ${issueIdentifier} was marked as Done or Canceled.`,
 			);
 			this.agentSessionManager.removeSession(session.id);
 		}
@@ -2294,18 +2240,14 @@ ${modeInstructions.join("\n")}`;
 		}
 
 		// Delete worktrees for this issue, keyed by the Linear issue identifier.
-		await this.gitService.deleteWorktree(message.workItemIdentifier, {
+		await this.gitService.deleteWorktree(issueIdentifier, {
 			repositories: teardownRepositories,
 		});
 
 		this.logger.info(
-			`Completed cleanup for ${message.workItemIdentifier}: stopped ${sessions.length} session(s)`,
+			`Completed cleanup for ${issueIdentifier}: stopped ${sessions.length} session(s)`,
 		);
 	}
-
-	// ============================================================================
-	// LEGACY WEBHOOK HANDLERS
-	// ============================================================================
 
 	/**
 	 * Handle issue content update webhook (title, description, or attachments).
@@ -4148,16 +4090,6 @@ ${input.userComment}
 			promptType,
 			sessionMode,
 		);
-	}
-
-	/**
-	 * Get Agent Sessions for an issue
-	 */
-	public getAgentSessionsForIssue(
-		issueId: string,
-		_repositoryId: string,
-	): any[] {
-		return this.agentSessionManager.getSessionsByIssueId(issueId);
 	}
 
 	// ========================================================================
