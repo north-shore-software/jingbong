@@ -125,7 +125,6 @@ import type {
 	PromptCommentSessionRequest,
 	StartCommentSessionRequest,
 } from "./comment-mode/types.js";
-import { DefaultSkillsDeployer } from "./DefaultSkillsDeployer.js";
 import { EgressProxy } from "./EgressProxy.js";
 import { GitService } from "./GitService.js";
 import { GlobalSessionRegistry } from "./GlobalSessionRegistry.js";
@@ -149,10 +148,6 @@ import {
 } from "./RunnerConfigBuilder.js";
 import { RunnerSelectionService } from "./RunnerSelectionService.js";
 import { SharedApplicationServer } from "./SharedApplicationServer.js";
-import {
-	type SkillSessionContext,
-	SkillsPluginResolver,
-} from "./SkillsPluginResolver.js";
 import { resolveSandboxWritablePaths } from "./sandboxWritablePaths.js";
 import {
 	CommentThreadActivitySink,
@@ -249,8 +244,6 @@ export class EdgeWorker extends EventEmitter {
 	private activityPoster: ActivityPoster;
 	private configManager: ConfigManager;
 	private promptBuilder: PromptBuilder;
-	private defaultSkillsDeployer: DefaultSkillsDeployer;
-	private skillsPluginResolver: SkillsPluginResolver;
 	private readonly cyrusToolsMcpEndpoint = "/mcp/cyrus-tools";
 	private cyrusToolsMcpRegistered = false;
 	private cyrusToolsMcpRequestContext =
@@ -621,14 +614,6 @@ export class EdgeWorker extends EventEmitter {
 			issueTrackers: this.issueTrackers,
 			gitService: this.gitService,
 		});
-		this.defaultSkillsDeployer = new DefaultSkillsDeployer(
-			this.cyrusHome,
-			this.logger,
-		);
-		this.skillsPluginResolver = new SkillsPluginResolver(
-			this.cyrusHome,
-			this.logger,
-		);
 
 		// Components will be initialized and registered in start() method before server starts
 	}
@@ -655,12 +640,6 @@ export class EdgeWorker extends EventEmitter {
 				);
 			}
 		}
-
-		// Deploy default skills to cyrusHome if not already present (one-time setup)
-		await this.defaultSkillsDeployer.ensureDeployed();
-
-		// Scaffold user skills plugin manifest if needed (one-time setup)
-		await this.skillsPluginResolver.ensureUserPluginScaffolded();
 
 		// Load persisted state for each repository
 		await this.loadPersistedState();
@@ -1422,7 +1401,6 @@ export class EdgeWorker extends EventEmitter {
 					undefined,
 					200,
 					undefined,
-					this.buildSkillSessionContext(repository, undefined, session),
 					"github",
 					sessionMode,
 				);
@@ -3361,7 +3339,6 @@ ${modeInstructions.join("\n")}`;
 					fullIssue.description || undefined,
 					undefined, // maxTurns
 					workspaceId,
-					this.buildSkillSessionContext(primaryRepo, fullIssue, session),
 					"linear",
 					mode,
 				);
@@ -3433,7 +3410,6 @@ ${modeInstructions.join("\n")}`;
 							fullIssue.description || undefined,
 							undefined,
 							workspaceId,
-							this.buildSkillSessionContext(primaryRepo, fullIssue, session),
 							"linear",
 							mode,
 						);
@@ -3528,7 +3504,6 @@ ${modeInstructions.join("\n")}`;
 							fullIssue.description || undefined,
 							undefined,
 							workspaceId,
-							this.buildSkillSessionContext(primaryRepo, fullIssue, session),
 							"linear",
 							mode,
 						);
@@ -3873,65 +3848,6 @@ ${modeInstructions.join("\n")}`;
 	 */
 	private async fetchIssueLabels(issue: Issue): Promise<string[]> {
 		return this.promptBuilder.fetchIssueLabels(issue);
-	}
-
-	/**
-	 * Build the session context used to evaluate per-skill scope restrictions.
-	 *
-	 * Skill scopes (persisted in `scope.json` sidecars by the config-updater)
-	 * match against:
-	 * - the active repository's Cyrus config ID,
-	 * - the Linear team that owns the issue, and
-	 * - the Linear label IDs attached to the issue.
-	 *
-	 * The session's repo working-tree path(s) are also captured so that
-	 * repo-local skills (`<repoPath>/.claude/skills/*`) get unioned into the
-	 * resolved whitelist. When a `session` is provided its workspace is used to
-	 * resolve those paths (covering multi-repo sessions); otherwise the active
-	 * repository's path is used.
-	 */
-	private buildSkillSessionContext(
-		repository: RepositoryConfig,
-		fullIssue?: Issue,
-		session?: CyrusAgentSession,
-	): SkillSessionContext {
-		const context: SkillSessionContext = {
-			repositoryId: repository.id,
-			repoPaths: this.resolveSkillRepoPaths(repository, session),
-		};
-		if (fullIssue?.teamId) {
-			context.linearTeamId = fullIssue.teamId;
-		}
-		if (
-			Array.isArray(fullIssue?.labelIds) &&
-			(fullIssue?.labelIds?.length ?? 0) > 0
-		) {
-			context.linearLabelIds = [...(fullIssue?.labelIds ?? [])];
-		}
-		return context;
-	}
-
-	/**
-	 * Resolve the repo working-tree path(s) whose `.claude/skills/` directories
-	 * should contribute to the skill whitelist for a session.
-	 *
-	 * - Multi-repo sessions: every sub-worktree in `workspace.repoPaths`.
-	 * - Single-repo / GitHub-mention sessions: the active repository's path.
-	 */
-	private resolveSkillRepoPaths(
-		repository: RepositoryConfig,
-		session?: CyrusAgentSession,
-	): string[] {
-		const repoPaths = session?.workspace?.repoPaths;
-		if (repoPaths) {
-			const paths = Object.values(repoPaths).filter(
-				(p): p is string => typeof p === "string" && p.length > 0,
-			);
-			if (paths.length > 0) {
-				return [...new Set(paths)];
-			}
-		}
-		return [repository.repositoryPath];
 	}
 
 	/**
@@ -4563,21 +4479,7 @@ ${modeInstructions.join("\n")}`;
 			systemPrompt = sharedInstructions;
 		}
 
-		// 3. Append skills guidance — instruct the agent to use skills based on context.
-		// Skills hidden by per-skill scope (repo / Linear team / Linear label) are
-		// omitted from the guidance so the model doesn't reference skills it
-		// cannot invoke.
-		const skillsContext = this.buildSkillSessionContext(
-			repositories[0]!,
-			input.fullIssue,
-			input.session,
-		);
-		systemPrompt += await this.skillsPluginResolver.buildSkillsGuidance(
-			undefined,
-			skillsContext,
-		);
-
-		// 4. Append agent context — dynamic values for skills to reference
+		// 3. Append agent context — dynamic values for prompts to reference
 		systemPrompt += this.buildAgentContextBlock();
 
 		// 5. Build issue context using appropriate builder
@@ -4806,7 +4708,6 @@ ${input.userComment}
 		issueDescription?: string,
 		maxTurns?: number,
 		linearWorkspaceId?: string,
-		skillContext?: SkillSessionContext,
 		/**
 		 * Which platform initiated the session — drives which
 		 * `EdgeWorkerConfig.<platform>McpConfigs` override list applies.
@@ -4820,19 +4721,6 @@ ${input.userComment}
 			platform: session.issueContext?.trackerId,
 			issueIdentifier: session.issueContext?.issueIdentifier,
 		});
-
-		// Resolve plugins once so we can also derive the per-session scoped
-		// skill allow-list from the same filesystem snapshot.
-		const plugins = await this.skillsPluginResolver.resolve();
-		const resolvedSkillContext: SkillSessionContext = skillContext ?? {
-			repositoryId: repository.id,
-			repoPaths: this.resolveSkillRepoPaths(repository, session),
-		};
-		const allowedSkillNames =
-			await this.skillsPluginResolver.discoverSkillNames(
-				plugins,
-				resolvedSkillContext,
-			);
 
 		const effectiveSessionMode = sessionMode ?? session.checkout?.mode;
 		const hiddenEnv =
@@ -4893,10 +4781,8 @@ ${input.userComment}
 			hiddenEnv,
 			gitMetadataDirectories,
 			logger: log,
-			plugins,
 			opencodeGlobalConfig: this.config.opencode?.config,
 			opencodeGlobalStateScope: this.config.opencode?.stateScope,
-			skills: allowedSkillNames,
 			sandboxSettings: this.sdkSandboxSettings ?? undefined,
 			egressCaCertPath: this.egressCaCertPath ?? undefined,
 			sandboxWritablePaths: resolveSandboxWritablePaths(
@@ -5668,7 +5554,6 @@ ${input.userComment}
 				fullIssue.description || undefined, // Description tags can override label selectors
 				maxTurns, // Pass maxTurns if specified
 				resolvedWorkspaceId,
-				this.buildSkillSessionContext(repository, fullIssue, session),
 				"linear",
 				sessionMode,
 			);

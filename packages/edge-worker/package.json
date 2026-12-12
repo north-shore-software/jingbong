@@ -20,7 +20,7 @@
 	],
 	"scripts": {
 		"build": "tsgo && npm run copy-prompts",
-		"copy-prompts": "cp label-prompt-template.md dist/ && cp -r prompts dist/ && rm -rf dist/cyrus-skills-plugin && cp -rL cyrus-skills-plugin dist/cyrus-skills-plugin",
+		"copy-prompts": "cp label-prompt-template.md dist/ && cp -r prompts dist/",
 		"dev": "tsgo --watch",
 		"test": "vitest",
 		"test:run": "vitest run",

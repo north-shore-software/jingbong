@@ -89,30 +89,6 @@ When examining or working with a package SDK:
 
 3. Review the SDK's documentation, source code, and type definitions to understand its API and usage patterns.
 
-## Shared Skills Across Harnesses
-
-For reusable operational workflows (for example verify-and-ship), keep a canonical skill in:
-
-- `skills/<skill-name>/SKILL.md`
-
-Then symlink that skill into harness-specific skill directories:
-
-- `.claude/skills/<skill-name>`
-- `.codex/skills/<skill-name>`
-- `.opencode/skills/<skill-name>`
-
-Use:
-
-```bash
-./scripts/symlink-skills.sh
-```
-
-Design rule:
-
-1. Keep subagent files thin wrappers.
-2. Put 95%+ workflow logic into canonical shared skills.
-3. Update shared skill first; avoid duplicating protocol text across harnesses.
-
 ## Checklist For New Agent CLI Harnesses
 
 When implementing a new runner/harness (for example Codex, Gemini, OpenCode, or other CLIs), use this checklist before shipping.
@@ -251,7 +227,6 @@ For a detailed visual representation of how these components interact and map Cl
 
 ### Proportionate Verification
 
-Follow the canonical [verification policy](skills/verify-and-ship/SKILL.md#2-quality-checks).
 Every change needs appropriate verification, not necessarily new automated tests
 or a full-suite run. Routine release scripts, packaging, CI, documentation, and
 instruction edits often need only syntax checks, a safe dry run, install smoke
