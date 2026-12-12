@@ -88,11 +88,8 @@ describe("WorkerService", () => {
 			repositories: [{ ...repository, workspaceBaseDir: "/tmp/workspaces" }],
 			linearWorkspaces: { "ws-1": { linearToken: "lin_token" } },
 			linearWorkspaceSlug: "legacy-slug",
-			ngrokAuthToken: "ngrok-token",
-			stripeCustomerId: "cus_123",
 			claudeDefaultModel: "opus",
 			claudeDefaultFallbackModel: "sonnet",
-			geminiDefaultModel: "gemini-2.5-pro",
 			codexDefaultModel: "gpt-5.3-codex",
 			codexSandboxMode: "read-only",
 			opencodeDefaultModel: "anthropic/claude-sonnet-4.5",
@@ -113,7 +110,6 @@ describe("WorkerService", () => {
 			issueUpdateTrigger: false,
 			prReviewTrigger: false,
 			userAccessControl: { allowedUsers: ["usr_1"] },
-			promptDefaults: { debugger: { allowedTools: ["Read"] } },
 			sandbox: { enabled: false },
 			maxConcurrentSessions: 3,
 		});
@@ -128,8 +124,8 @@ describe("WorkerService", () => {
 		const config = await startService(fullEdgeConfig);
 
 		for (const [key, value] of Object.entries(fullEdgeConfig)) {
-			// These two are intentionally overridden by startEdgeWorker params.
-			if (key === "repositories" || key === "ngrokAuthToken") continue;
+			// Intentionally overridden by startEdgeWorker params.
+			if (key === "repositories") continue;
 			expect(
 				config[key as keyof EdgeConfig],
 				`EdgeConfig field "${key}" was dropped by startEdgeWorker`,

@@ -33,14 +33,6 @@ export default defineConfig({
 				__dirname,
 				"../codex-runner/src/index.ts",
 			),
-			"jingbong-gemini-runner": path.resolve(
-				__dirname,
-				"../gemini-runner/src/index.ts",
-			),
-			"jingbong-simple-agent-runner": path.resolve(
-				__dirname,
-				"../simple-agent-runner/src/index.ts",
-			),
 			"jingbong-linear-event-transport": path.resolve(
 				__dirname,
 				"../linear-event-transport/src/index.ts",

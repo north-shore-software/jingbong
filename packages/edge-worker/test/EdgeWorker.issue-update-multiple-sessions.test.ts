@@ -1,7 +1,7 @@
 import { LinearClient } from "@linear/sdk";
 import { ClaudeRunner } from "jingbong-claude-runner";
 import { LinearEventTransport } from "jingbong-linear-event-transport";
-import { createCyrusToolsServer } from "jingbong-mcp-tools";
+import { createJingbongToolsServer } from "jingbong-mcp-tools";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentSessionManager } from "../src/AgentSessionManager.js";
 import { EdgeWorker } from "../src/EdgeWorker.js";
@@ -53,7 +53,6 @@ describe("EdgeWorker - Issue Update Session Delivery (CYPACK-954)", () => {
 		linearWorkspaceId: "test-workspace",
 		isActive: true,
 		allowedTools: ["Read", "Edit"],
-		labelPrompts: {},
 		teamKeys: ["TEST"],
 	};
 
@@ -128,7 +127,7 @@ describe("EdgeWorker - Issue Update Session Delivery (CYPACK-954)", () => {
 		vi.spyOn(console, "log").mockImplementation(() => {});
 		vi.spyOn(console, "error").mockImplementation(() => {});
 
-		vi.mocked(createCyrusToolsServer).mockImplementation(() => {
+		vi.mocked(createJingbongToolsServer).mockImplementation(() => {
 			return { server: {} } as any;
 		});
 
@@ -149,7 +148,7 @@ describe("EdgeWorker - Issue Update Session Delivery (CYPACK-954)", () => {
 			getSession: vi.fn().mockReturnValue(null),
 			getSessionsByIssueId: vi.fn().mockReturnValue([]),
 			getActiveSessionsByIssueId: vi.fn().mockReturnValue([]),
-			createCyrusAgentSession: vi.fn(),
+			createJingbongAgentSession: vi.fn(),
 			createResponseActivity: vi.fn().mockResolvedValue(undefined),
 			postAnalyzingThought: vi.fn().mockResolvedValue(undefined),
 			requestSessionStop: vi.fn(),

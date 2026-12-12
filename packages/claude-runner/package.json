@@ -1,7 +1,7 @@
 {
 	"name": "jingbong-claude-runner",
-	"version": "0.2.74",
-	"description": "Claude CLI execution wrapper for Cyrus",
+	"version": "1.0.1",
+	"description": "Claude CLI execution wrapper for Jingbong",
 	"repository": {
 		"type": "git",
 		"url": "git+https://github.com/north-shore-software/jingbong.git",

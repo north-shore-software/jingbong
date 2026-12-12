@@ -5,11 +5,11 @@ import type {
 	ResolvedCodexSandbox,
 } from "../backend/types.js";
 
-/** Stable id for the per-thread permission profile Cyrus builds. */
+/** Stable id for the per-thread permission profile Jingbong builds. */
 export const JINGBONG_SANDBOX_PROFILE_ID = "jingbong-sandbox";
 
 /**
- * Cyrus filesystem sandbox intent (subset of the agent SDK `SandboxSettings`).
+ * Jingbong filesystem sandbox intent (subset of the agent SDK `SandboxSettings`).
  * Paths are expected absolute by the time they reach here (the EdgeWorker layer
  * resolves `~`/`.`/relative entries before plumbing them in).
  *
@@ -18,9 +18,9 @@ export const JINGBONG_SANDBOX_PROFILE_ID = "jingbong-sandbox";
  * `allowRead`/`allowWrite`. Anything else (e.g. the home directory) is denied.
  * `denyRead` is honored by omission — a denied path simply never appears in the
  * allow-list. Sub-path denies inside an allowed root are not expressible (and
- * not needed by Cyrus's deny-broad / allow-narrow posture).
+ * not needed by Jingbong's deny-broad / allow-narrow posture).
  */
-export interface CyrusSandboxFilesystem {
+export interface JingbongSandboxFilesystem {
 	allowRead?: string[];
 	allowWrite?: string[];
 	denyRead?: string[];
@@ -35,7 +35,7 @@ export interface SandboxResolveInput {
 	writableRoots: string[];
 	networkAccess: boolean;
 	/** When present, produces a granular `profile`; otherwise a `workspace-mode`. */
-	sandboxSettings?: CyrusSandboxFilesystem;
+	sandboxSettings?: JingbongSandboxFilesystem;
 }
 
 function uniqueAbsolute(paths: string[]): string[] {

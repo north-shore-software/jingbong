@@ -1,6 +1,6 @@
 import type {
-	CyrusAgentSession,
 	ILogger,
+	JingbongAgentSession,
 	RepositoryConfig,
 } from "jingbong-core";
 import { describe, expect, it } from "vitest";
@@ -30,12 +30,12 @@ function makeCodexBuilder(): RunnerConfigBuilder {
 	return new RunnerConfigBuilder(mcpConfigProvider, runnerSelector);
 }
 
-function makeSession(): CyrusAgentSession {
+function makeSession(): JingbongAgentSession {
 	return {
 		issueId: "issue-1",
 		issue: { identifier: "ABC-1" },
 		workspace: { path: "/ws/root", isGitWorktree: true },
-	} as unknown as CyrusAgentSession;
+	} as unknown as JingbongAgentSession;
 }
 
 function buildCodexConfig(sandboxSettings?: Record<string, unknown>) {

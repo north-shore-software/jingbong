@@ -1,13 +1,7 @@
 {
 	"$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
 	"files": {
-		"includes": [
-			"**",
-			"!**/dist-electron",
-			"!site/.astro",
-			"!site/dist",
-			"!site/**/*.astro"
-		]
+		"includes": ["**", "!site/.astro", "!site/dist", "!site/**/*.astro"]
 	},
 	"linter": {
 		"rules": {
@@ -21,7 +15,6 @@
 			}
 		},
 		"domains": {
-			"react": "recommended",
 			"test": "recommended"
 		}
 	},

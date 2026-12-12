@@ -1,6 +1,6 @@
 import type {
-	CyrusAgentSession,
 	ILogger,
+	JingbongAgentSession,
 	RepositoryConfig,
 } from "jingbong-core";
 import { describe, expect, it } from "vitest";
@@ -41,12 +41,12 @@ function makeRepository(): RepositoryConfig {
 	} as unknown as RepositoryConfig;
 }
 
-function makeSession(): CyrusAgentSession {
+function makeSession(): JingbongAgentSession {
 	return {
 		issueId: "issue-1",
 		issue: { identifier: "ABC-1" },
 		workspace: { path: "/ws/repo-a-worktree", isGitWorktree: true },
-	} as unknown as CyrusAgentSession;
+	} as unknown as JingbongAgentSession;
 }
 
 function buildIssueConfig(extra: Partial<IssueRunnerConfigInput> = {}) {

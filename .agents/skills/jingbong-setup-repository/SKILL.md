@@ -1,34 +1,29 @@
 ---
 name: jingbong-setup-repository
-description: Add one or more Git repositories to Jingbong configuration so it can process issues from those repos.
+description: Add one or more Git repositories to Jingbong configuration so it can process Linear issues and GitHub PRs for those repos.
 ---
 
-**CRITICAL: Never use `Read`, `Edit`, or `Write` tools on `~/.jingbong/.env` or any file inside `~/.jingbong/`. Use only `Bash` commands (`grep`, `printf >>`, etc.) to interact with env files — secrets must never be read into the conversation context.**
+**CRITICAL: Never dump the full contents of `~/.jingbong/config.json` (which contains OAuth tokens) or `~/.jingbong/.env` into conversation context. Use `jq` to inspect only non-secret repository fields.**
 
 # Setup Repository
 
-Adds Git repositories to Jingbong so it knows which codebases to work with.
+Clones and registers Git repositories in `~/.jingbong/config.json`.
 
 ## Step 1: Check Existing Repositories
 
-```bash
-cat ~/.jingbong/config.json 2>/dev/null | grep -o '"url"' | wc -l
-```
-
-If repositories are already configured, list them:
+List currently configured repositories (non-secret fields only):
 
 ```bash
-cat ~/.jingbong/config.json 2>/dev/null
+jq -r '.repositories[]? | "\(.name) | branch=\(.baseBranch) | path=\(.repositoryPath) | github=\(.githubUrl // "unset")"' ~/.jingbong/config.json 2>/dev/null || echo "No repositories configured yet"
 ```
 
-Inform the user which repos are already added.
+Inform the user which repositories are already configured.
 
 ## Step 2: Add a Repository
 
-Ask the user:
-
-> **What is the Git URL of the repository you want Jingbong to work with?**
-> (e.g., `https://github.com/yourorg/yourrepo.git`)
+Ask the user for:
+- **Git clone URL** (e.g. `https://github.com/yourorg/yourrepo.git` or `git@github.com:yourorg/yourrepo.git`)
+- **Optional:** base branch (`-b <branch>`, auto-detected if omitted) and routing labels (`-l label1,label2`)
 
 Run:
 
@@ -36,29 +31,26 @@ Run:
 jingbong self-add-repo <url>
 ```
 
-This clones the repo to `~/.jingbong/repos/` and registers it with the Linear workspace.
-
-If multiple workspaces are configured, ask which workspace to use:
+If multiple Linear workspaces are configured, pass the workspace display name as the second argument:
 
 ```bash
 jingbong self-add-repo <url> "<workspace name>"
 ```
 
-Verify the repo was added:
+This clones the repository into `~/.jingbong/repos/` and adds it to `~/.jingbong/config.json`.
+
+Verify the repository was added (non-secret fields only):
 
 ```bash
-cat ~/.jingbong/config.json | grep "<repo-name>"
+jq -r '.repositories[]? | "\(.name) | branch=\(.baseBranch) | github=\(.githubUrl // "unset")"' ~/.jingbong/config.json
 ```
+
+If GitHub PR mentions are enabled, confirm `githubUrl` matches the repo's current `owner/repo`.
 
 ## Step 3: Add More?
 
-Ask the user:
-
-> **Would you like to add another repository?** (y/n)
-
-If yes, repeat Step 2. If no, continue.
+Ask if the user wants to add another repository. Repeat Step 2 until done.
 
 ## Completion
 
-> ✓ Repository added: `<url>`
-> (repeat for each added repo)
+> ✓ Repository added: `<repo-name>` (`<baseBranch>`)

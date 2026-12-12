@@ -1,80 +1,58 @@
 ---
 name: jingbong-setup-prerequisites
-description: Check and install prerequisites for Jingbong — Node.js, jq, gh CLI, and Jingbong itself.
+description: Check and install prerequisites for Jingbong — Node.js, git, pnpm, jq, optional gh CLI / bubblewrap, and Jingbong itself.
 ---
 
-**CRITICAL: Never use `Read`, `Edit`, or `Write` tools on `~/.jingbong/.env` or any file inside `~/.jingbong/`. Use only `Bash` commands (`grep`, `printf >>`, etc.) to interact with env files — secrets must never be read into the conversation context.**
+**CRITICAL: Never read `~/.jingbong/.env`, `~/.jingbong/github-app.pem`, or tokens in `~/.jingbong/config.json` into conversation context. Use shell commands that only check presence or non-secret fields.**
 
 # Setup Prerequisites
 
-Checks system prerequisites and installs Jingbong.
+Checks host dependencies and installs the `jingbong` binary from source.
 
-## Step 1: Detect Package Manager
+## Step 1: Check System Dependencies
 
-If the user hasn't already specified their preferred package manager, ask:
-
-> **Which package manager do you prefer?** npm, pnpm, bun, or yarn?
-
-Store the answer for use in this and subsequent skills.
-
-## Step 2: Check System Dependencies
-
-Run the following checks and report results:
+Run the checks below and report results:
 
 ```bash
-# Node.js >= 18
-node --version
-
-# jq (required for Claude Code parsing)
-jq --version
-
-# GitHub CLI (required for GitHub integration)
-gh --version
+node --version        # Required: Node.js >= 18
+git --version         # Required
+pnpm --version        # Required (can be enabled via `corepack enable`)
+jq --version          # Required
+gh --version          # Optional (helpful for GitHub App setup & local workflows)
 ```
 
-For each missing dependency, provide the install command:
+On Linux, also check for **bubblewrap** (`bwrap`), which is used for OS-level writable sandboxing with OpenCode:
 
-| Dependency | macOS | Linux/Ubuntu |
-|-----------|-------|--------------|
-| Node.js | `brew install node` | `curl -fsSL https://deb.nodesource.com/setup_22.x \| sudo -E bash - && sudo apt install -y nodejs` |
+```bash
+uname -s
+which bwrap 2>/dev/null || echo "bwrap not installed"
+```
+
+Install commands for missing tools (ask for confirmation before installing):
+
+| Dependency | macOS | Linux (Debian/Ubuntu) |
+|---|---|---|
+| Node.js 22+ | `brew install node` | `curl -fsSL https://deb.nodesource.com/setup_22.x \| sudo -E bash - && sudo apt install -y nodejs` |
+| pnpm | `corepack enable` | `corepack enable` |
 | jq | `brew install jq` | `sudo apt install -y jq` |
 | gh | `brew install gh` | See https://github.com/cli/cli/blob/trunk/docs/install_linux.md |
+| bubblewrap *(Linux)* | n/a | `sudo apt install -y bubblewrap` |
 
-If all dependencies are present, print a checkmark for each and continue.
+## Step 2: Install Jingbong
 
-If any are missing, offer to install them (detect OS via `uname`). Wait for user confirmation before installing.
-
-## Step 3: Check for agent-browser (Optional)
-
-If the user selected any integration surface (Linear, GitHub), check for `agent-browser`:
-
-```bash
-which agent-browser
-```
-
-**If installed**, ensure it's up to date:
-
-```bash
-npm update -g agent-browser
-```
-
-**If not found**, inform the user:
-
-> `agent-browser` is optional but enables automated app creation for Linear/GitHub. Without it, you'll be guided through manual setup steps instead.
->
-> Install with: `npm install -g agent-browser`
-
-Do NOT block on this — it's optional. Note whether it's available for downstream skills.
-
-## Step 4: Install Jingbong
-
-Jingbong isn't published to npm; it's built from source. Check if it's already installed:
+Jingbong is built from source. Check if `jingbong` is already on `PATH`:
 
 ```bash
 which jingbong
 ```
 
-If not found, clone and build it (needs pnpm via corepack):
+If not installed, install using the installer script:
+
+```bash
+curl -fsSL https://jingbong.dev/ging_gang_gong_already.sh | sh
+```
+
+Or build from a local checkout:
 
 ```bash
 git clone https://github.com/north-shore-software/jingbong.git ~/jingbong
@@ -85,31 +63,20 @@ pnpm build
 cd server && npm link
 ```
 
-`npm link` puts a `jingbong` command on the PATH that runs `~/jingbong/server/dist/src/app.js`. To update later: `cd ~/jingbong && git pull && pnpm install && pnpm build`, then restart the service.
-
 Verify installation:
 
 ```bash
 jingbong --version
 ```
 
-## Step 5: Ensure ~/.jingbong directory exists
+## Step 3: Ensure `~/.jingbong` Exists
 
 ```bash
 mkdir -p ~/.jingbong
 ```
 
-If `~/.jingbong/.env` already exists, note it and inform the user that existing values will be preserved.
+If `~/.jingbong/.env` or `~/.jingbong/config.json` already exist, inform the user that existing settings will be preserved.
 
 ## Completion
 
-Print a summary:
-
-```
-Prerequisites:
-  ✓ Node.js v22.x
-  ✓ jq 1.7
-  ✓ gh 2.x
-  ✓ jingbong installed
-  ✓ agent-browser available (or: ⚠ not installed — manual setup mode)
-```
+Print a concise checklist of installed versions and note any optional missing tools (such as `bwrap` on Linux if using OpenCode).

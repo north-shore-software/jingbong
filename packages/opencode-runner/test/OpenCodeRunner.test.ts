@@ -14,7 +14,6 @@ import type {
 } from "jingbong-core";
 import { describe, expect, it, vi } from "vitest";
 import { OpenCodeRunner } from "../src/OpenCodeRunner.js";
-import { SimpleOpenCodeRunner } from "../src/SimpleOpenCodeRunner.js";
 
 function makeTempDir(): string {
 	return mkdtempSync(join(tmpdir(), "jingbong-opencode-runner-"));
@@ -607,74 +606,6 @@ process.stdout.write(${JSON.stringify(fixtureLines())});
 					"rm *": "deny",
 				},
 				linear_get_issue: "allow",
-			},
-		});
-	});
-
-	it("SimpleOpenCodeRunner extracts the final result when no assistant text is emitted", async () => {
-		const dir = makeTempDir();
-		const opencodePath = writeFakeOpenCode(
-			dir,
-			`
-process.stdout.write(JSON.stringify({ type: "step_start", sessionID: "oc_simple" }) + "\\n");
-process.stdout.write(JSON.stringify({ type: "step_finish", result: "approve" }) + "\\n");
-`,
-		);
-		const runner = new SimpleOpenCodeRunner({
-			validResponses: ["approve", "reject"] as const,
-			jingbongHome: dir,
-			workingDirectory: dir,
-			openCodePath: opencodePath,
-		} as any);
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-
-		const result = await runner.query("Should we approve?");
-		warn.mockRestore();
-
-		expect(result.response).toBe("approve");
-		expect(result.messages.at(-1)).toMatchObject({
-			type: "result",
-			result: "approve",
-		});
-	});
-
-	it("SimpleOpenCodeRunner grants read, glob, and grep when file reading is allowed", async () => {
-		const dir = makeTempDir();
-		const captureFile = join(dir, "capture.json");
-		const opencodePath = writeFakeOpenCode(
-			dir,
-			`
-writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({
-  opencodeConfig: process.env.OPENCODE_CONFIG_CONTENT,
-}));
-process.stdout.write(JSON.stringify({ type: "step_start", sessionID: "oc_simple" }) + "\\n");
-process.stdout.write(JSON.stringify({ type: "step_finish", result: "approve" }) + "\\n");
-`,
-			captureFile,
-		);
-		const runner = new SimpleOpenCodeRunner({
-			validResponses: ["approve", "reject"] as const,
-			jingbongHome: dir,
-			workingDirectory: dir,
-			openCodePath: opencodePath,
-		} as any);
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-
-		await runner.query("Should we approve?", { allowFileReading: true });
-		warn.mockRestore();
-
-		const capture = JSON.parse(readFileSync(captureFile, "utf8"));
-		expect(JSON.parse(capture.opencodeConfig).permission).toMatchObject({
-			"*": "deny",
-			read: {
-				"*": "deny",
-				"**": "allow",
-			},
-			glob: {
-				"*": "allow",
-			},
-			grep: {
-				"*": "allow",
 			},
 		});
 	});

@@ -3,7 +3,6 @@ import { LinearClient } from "@linear/sdk";
 import { ClaudeRunner } from "jingbong-claude-runner";
 import { CodexRunner } from "jingbong-codex-runner";
 import type { RunnerType } from "jingbong-core";
-import { GeminiRunner } from "jingbong-gemini-runner";
 import { LinearEventTransport } from "jingbong-linear-event-transport";
 import { OpenCodeRunner } from "jingbong-opencode-runner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,7 +23,6 @@ vi.mock("fs/promises", () => ({
 // Mock dependencies
 vi.mock("jingbong-claude-runner");
 vi.mock("jingbong-codex-runner");
-vi.mock("jingbong-gemini-runner");
 vi.mock("jingbong-opencode-runner");
 vi.mock("jingbong-linear-event-transport");
 vi.mock("@linear/sdk");
@@ -63,7 +61,6 @@ describe("EdgeWorker - Runner Selection Based on Labels", () => {
 	let mockLinearClient: any;
 	let mockClaudeRunner: any;
 	let mockCodexRunner: any;
-	let mockGeminiRunner: any;
 	let mockOpenCodeRunner: any;
 	let mockAgentSessionManager: any;
 	let capturedRunnerType: RunnerType | null = null;
@@ -214,25 +211,6 @@ describe("EdgeWorker - Runner Selection Based on Labels", () => {
 			return mockClaudeRunner;
 		});
 
-		// Mock GeminiRunner
-		mockGeminiRunner = {
-			supportsStreamingInput: false,
-			start: vi.fn().mockResolvedValue({ sessionId: "gemini-session-123" }),
-			startStreaming: vi
-				.fn()
-				.mockResolvedValue({ sessionId: "gemini-session-123" }),
-			stop: vi.fn(),
-			isRunning: vi.fn().mockReturnValue(false),
-			isStreaming: vi.fn().mockReturnValue(false),
-			addStreamMessage: vi.fn(),
-			updatePromptVersions: vi.fn(),
-		};
-		vi.mocked(GeminiRunner).mockImplementation(function (config: any) {
-			capturedRunnerType = "gemini";
-			capturedRunnerConfig = config;
-			return mockGeminiRunner;
-		});
-
 		// Mock CodexRunner
 		mockCodexRunner = {
 			supportsStreamingInput: false,
@@ -273,7 +251,7 @@ describe("EdgeWorker - Runner Selection Based on Labels", () => {
 
 		// Mock AgentSessionManager
 		mockAgentSessionManager = {
-			createCyrusAgentSession: vi
+			createJingbongAgentSession: vi
 				.fn()
 				.mockImplementation((id, issueId, issue, workspace) => ({
 					id,
@@ -351,44 +329,6 @@ Issue: {{issue_identifier}}`;
 
 	afterEach(() => {
 		vi.restoreAllMocks();
-	});
-
-	describe("Gemini Runner Selection", () => {
-		it("should select Gemini runner when 'gemini' label is present", async () => {
-			const mockIssue = createMockIssueWithLabels(["gemini"]);
-			await startSelectionSession(edgeWorker, mockIssue);
-
-			expect(capturedRunnerType).toBe("gemini");
-			expect(GeminiRunner).toHaveBeenCalled();
-			expect(ClaudeRunner).not.toHaveBeenCalled();
-		});
-
-		it("should select Gemini runner with gemini-2.5-pro model when 'gemini-2.5-pro' label is present", async () => {
-			const mockIssue = createMockIssueWithLabels(["gemini-2.5-pro"]);
-			await startSelectionSession(edgeWorker, mockIssue);
-
-			expect(capturedRunnerType).toBe("gemini");
-			expect(GeminiRunner).toHaveBeenCalled();
-			expect(ClaudeRunner).not.toHaveBeenCalled();
-			expect(capturedRunnerConfig.model).toBe("gemini-2.5-pro");
-		});
-
-		it("should select Gemini runner when 'gemini-2.5-flash' label is present", async () => {
-			const mockIssue = createMockIssueWithLabels(["gemini-2.5-flash"]);
-			await startSelectionSession(edgeWorker, mockIssue);
-
-			expect(capturedRunnerType).toBe("gemini");
-			expect(GeminiRunner).toHaveBeenCalled();
-		});
-
-		it("should select Gemini runner when 'gemini-3-pro' label is present", async () => {
-			const mockIssue = createMockIssueWithLabels(["gemini-3-pro"]);
-			await startSelectionSession(edgeWorker, mockIssue);
-
-			expect(capturedRunnerType).toBe("gemini");
-			expect(GeminiRunner).toHaveBeenCalled();
-			expect(capturedRunnerConfig.model).toBe("gemini-3-pro-preview");
-		});
 	});
 
 	describe("Codex Runner Selection", () => {
@@ -531,13 +471,13 @@ Issue: {{issue_identifier}}`;
 		it("should let description tags override labels", async () => {
 			const mockIssue = createMockIssueWithLabels(
 				["claude", "sonnet"],
-				"Work item\\n\\n[agent=gemini]\\n[model=gemini-2.5-flash]",
+				"Work item\\n\\n[agent=codex]\\n[model=gpt-5-codex]",
 			);
 			await startSelectionSession(edgeWorker, mockIssue);
 
-			expect(capturedRunnerType).toBe("gemini");
-			expect(GeminiRunner).toHaveBeenCalled();
-			expect(capturedRunnerConfig.model).toBe("gemini-2.5-flash");
+			expect(capturedRunnerType).toBe("codex");
+			expect(CodexRunner).toHaveBeenCalled();
+			expect(capturedRunnerConfig.model).toBe("gpt-5-codex");
 		});
 	});
 
@@ -548,7 +488,7 @@ Issue: {{issue_identifier}}`;
 
 			expect(capturedRunnerType).toBe("claude");
 			expect(ClaudeRunner).toHaveBeenCalled();
-			expect(GeminiRunner).not.toHaveBeenCalled();
+			expect(CodexRunner).not.toHaveBeenCalled();
 		});
 
 		it("should select Claude runner when 'sonnet' label is present", async () => {
@@ -557,7 +497,7 @@ Issue: {{issue_identifier}}`;
 
 			expect(capturedRunnerType).toBe("claude");
 			expect(ClaudeRunner).toHaveBeenCalled();
-			expect(GeminiRunner).not.toHaveBeenCalled();
+			expect(CodexRunner).not.toHaveBeenCalled();
 		});
 
 		it("should select Claude runner when 'opus' label is present", async () => {
@@ -566,7 +506,7 @@ Issue: {{issue_identifier}}`;
 
 			expect(capturedRunnerType).toBe("claude");
 			expect(ClaudeRunner).toHaveBeenCalled();
-			expect(GeminiRunner).not.toHaveBeenCalled();
+			expect(CodexRunner).not.toHaveBeenCalled();
 			expect(capturedRunnerConfig.model).toBe("opus");
 		});
 	});
@@ -578,7 +518,7 @@ Issue: {{issue_identifier}}`;
 
 			expect(capturedRunnerType).toBe("claude");
 			expect(ClaudeRunner).toHaveBeenCalled();
-			expect(GeminiRunner).not.toHaveBeenCalled();
+			expect(CodexRunner).not.toHaveBeenCalled();
 		});
 
 		it("should default to Claude runner when issue has no labels", async () => {
@@ -587,7 +527,7 @@ Issue: {{issue_identifier}}`;
 
 			expect(capturedRunnerType).toBe("claude");
 			expect(ClaudeRunner).toHaveBeenCalled();
-			expect(GeminiRunner).not.toHaveBeenCalled();
+			expect(CodexRunner).not.toHaveBeenCalled();
 		});
 
 		it("should respect defaultRunner config when set to codex and no labels present", async () => {
@@ -603,22 +543,6 @@ Issue: {{issue_identifier}}`;
 
 			expect(capturedRunnerType).toBe("codex");
 			expect(CodexRunner).toHaveBeenCalled();
-			expect(ClaudeRunner).not.toHaveBeenCalled();
-		});
-
-		it("should respect defaultRunner config when set to gemini and no labels present", async () => {
-			const geminiConfig: EdgeWorkerConfig = {
-				...mockConfig,
-				defaultRunner: "gemini",
-			};
-			const geminiEdgeWorker = new EdgeWorker(geminiConfig);
-			configureWorkerMocks(geminiEdgeWorker);
-
-			const mockIssue = createMockIssueWithLabels([]);
-			await startSelectionSession(geminiEdgeWorker, mockIssue);
-
-			expect(capturedRunnerType).toBe("gemini");
-			expect(GeminiRunner).toHaveBeenCalled();
 			expect(ClaudeRunner).not.toHaveBeenCalled();
 		});
 
@@ -640,12 +564,12 @@ Issue: {{issue_identifier}}`;
 	});
 
 	describe("Case Insensitivity", () => {
-		it("should select Gemini runner with mixed-case 'Gemini' label", async () => {
-			const mockIssue = createMockIssueWithLabels(["Gemini"]);
+		it("should select Codex runner with mixed-case 'Codex' label", async () => {
+			const mockIssue = createMockIssueWithLabels(["Codex"]);
 			await startSelectionSession(edgeWorker, mockIssue);
 
-			expect(capturedRunnerType).toBe("gemini");
-			expect(GeminiRunner).toHaveBeenCalled();
+			expect(capturedRunnerType).toBe("codex");
+			expect(CodexRunner).toHaveBeenCalled();
 		});
 
 		it("should select Claude runner with uppercase 'CLAUDE' label", async () => {
@@ -658,7 +582,7 @@ Issue: {{issue_identifier}}`;
 	});
 
 	describe("Session Continuation Model Override Validation", () => {
-		it("should detect and warn about cross-runner model override (opus on gemini session)", () => {
+		it("should detect cross-runner model override (opus on codex session)", () => {
 			const labels = ["opus"];
 			const runnerSelection = (
 				edgeWorker as any
@@ -668,14 +592,14 @@ Issue: {{issue_identifier}}`;
 			expect(runnerSelection.modelOverride).toBe("opus");
 		});
 
-		it("should allow same-runner model override (gemini-3-pro on gemini session)", () => {
-			const labels = ["gemini-3-pro"];
+		it("should allow same-runner model override (gpt-5-codex on codex session)", () => {
+			const labels = ["gpt-5-codex"];
 			const runnerSelection = (
 				edgeWorker as any
 			).runnerSelectionService.determineRunnerSelection(labels);
 
-			expect(runnerSelection.runnerType).toBe("gemini");
-			expect(runnerSelection.modelOverride).toBe("gemini-3-pro-preview");
+			expect(runnerSelection.runnerType).toBe("codex");
+			expect(runnerSelection.modelOverride).toBe("gpt-5-codex");
 		});
 
 		it("should correctly identify runner type mismatch between label and session", () => {
@@ -685,11 +609,11 @@ Issue: {{issue_identifier}}`;
 			).runnerSelectionService.determineRunnerSelection(labels);
 
 			const useClaudeRunner = false;
-			const actualRunnerType = useClaudeRunner ? "claude" : "gemini";
+			const actualRunnerType = useClaudeRunner ? "claude" : "codex";
 			const labelRunnerType = runnerSelection.runnerType;
 
 			expect(labelRunnerType).toBe("claude");
-			expect(actualRunnerType).toBe("gemini");
+			expect(actualRunnerType).toBe("codex");
 			expect(labelRunnerType).not.toBe(actualRunnerType);
 		});
 

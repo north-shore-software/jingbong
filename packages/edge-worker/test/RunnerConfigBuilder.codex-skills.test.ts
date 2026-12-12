@@ -1,6 +1,6 @@
 import type {
-	CyrusAgentSession,
 	ILogger,
+	JingbongAgentSession,
 	RepositoryConfig,
 } from "jingbong-core";
 import { describe, expect, it } from "vitest";
@@ -39,7 +39,7 @@ describe("RunnerConfigBuilder Codex managed skills", () => {
 				path: "/ws/repo-a",
 				isGitWorktree: true,
 			},
-		} as unknown as CyrusAgentSession;
+		} as unknown as JingbongAgentSession;
 		const repository = {
 			id: "repo-a",
 			name: "Repo A",

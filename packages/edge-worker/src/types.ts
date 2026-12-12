@@ -1,5 +1,5 @@
 import type { SDKMessage } from "jingbong-claude-runner";
-import type { CyrusAgentSession, Issue, Workspace } from "jingbong-core";
+import type { Issue, JingbongAgentSession, Workspace } from "jingbong-core";
 
 /**
  * Events emitted by EdgeWorker
@@ -47,7 +47,7 @@ export interface EdgeWorkerEvents {
  * Data returned from createAgentSession
  */
 export interface AgentSessionData {
-	session: CyrusAgentSession;
+	session: JingbongAgentSession;
 	fullIssue: Issue;
 	workspace: Workspace;
 	attachmentResult: { manifest: string; attachmentsDir: string | null };

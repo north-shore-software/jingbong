@@ -54,14 +54,13 @@ export class WorkerService {
 	 */
 	async startEdgeWorker(params: {
 		repositories: RepositoryConfig[];
-		ngrokAuthToken?: string;
 		onOAuthCallback?: (
 			token: string,
 			workspaceId: string,
 			workspaceName: string,
 		) => Promise<void>;
 	}): Promise<void> {
-		const { repositories, ngrokAuthToken, onOAuthCallback } = params;
+		const { repositories, onOAuthCallback } = params;
 
 		// Determine if using external host
 		const isExternalHost =
@@ -102,9 +101,6 @@ export class WorkerService {
 				process.env.JINGBONG_DEFAULT_FALLBACK_MODEL ||
 				edgeConfig.claudeDefaultFallbackModel ||
 				edgeConfig.defaultFallbackModel,
-			geminiDefaultModel:
-				process.env.JINGBONG_GEMINI_DEFAULT_MODEL ||
-				edgeConfig.geminiDefaultModel,
 			codexDefaultModel:
 				process.env.JINGBONG_CODEX_DEFAULT_MODEL ||
 				edgeConfig.codexDefaultModel,
@@ -121,7 +117,6 @@ export class WorkerService {
 			defaultRunner:
 				(process.env.JINGBONG_DEFAULT_RUNNER as
 					| "claude"
-					| "gemini"
 					| "codex"
 					| "opencode"
 					| undefined) || edgeConfig.defaultRunner,
@@ -131,7 +126,6 @@ export class WorkerService {
 				DEFAULT_SERVER_PORT,
 			),
 			serverHost: isExternalHost ? "0.0.0.0" : "localhost",
-			ngrokAuthToken,
 			handlers: {
 				onOAuthCallback,
 			},

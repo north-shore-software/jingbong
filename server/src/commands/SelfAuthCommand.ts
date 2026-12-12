@@ -53,7 +53,7 @@ export class SelfAuthCommand extends BaseCommand {
 			) as EdgeConfig;
 		} catch {
 			this.logError(`Config file not found: ${configPath}`);
-			console.log("Run 'cyrus' first to create initial configuration.");
+			console.log("Run 'jingbong' first to create initial configuration.");
 			process.exit(1);
 		}
 
@@ -124,7 +124,7 @@ export class SelfAuthCommand extends BaseCommand {
 
 			console.log();
 			this.logSuccess(
-				"Authentication complete! Restart cyrus to use the new tokens.",
+				"Authentication complete! Restart jingbong to use the new tokens.",
 			);
 			process.exit(0);
 		} catch (error) {

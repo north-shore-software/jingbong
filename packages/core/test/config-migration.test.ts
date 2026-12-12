@@ -192,8 +192,8 @@ describe("migrateEdgeConfig", () => {
 					model: "opus",
 				},
 			],
-			ngrokAuthToken: "ngrok_123",
 			claudeDefaultModel: "sonnet",
+			codexDefaultModel: "gpt-5.3-codex",
 		};
 
 		const result = migrateEdgeConfig(fullConfig);
@@ -206,8 +206,8 @@ describe("migrateEdgeConfig", () => {
 		expect(repo).toHaveProperty("model", "opus");
 
 		// Top-level fields preserved
-		expect(result).toHaveProperty("ngrokAuthToken", "ngrok_123");
 		expect(result).toHaveProperty("claudeDefaultModel", "sonnet");
+		expect(result).toHaveProperty("codexDefaultModel", "gpt-5.3-codex");
 	});
 
 	it("folds top-level linearWorkspaceSlug into workspace config", () => {

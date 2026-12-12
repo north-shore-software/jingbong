@@ -1,21 +1,4 @@
 // Logging
-
-// Error reporting
-export type {
-	ErrorReporter,
-	ErrorReporterContext,
-	ErrorReporterLogAttributes,
-	ErrorReporterLogLevel,
-	ErrorReporterSeverity,
-} from "./error-reporting/index.js";
-export {
-	getGlobalErrorReporter,
-	getGlobalErrorTags,
-	NoopErrorReporter,
-	resetGlobalErrorReporter,
-	setGlobalErrorReporter,
-	setGlobalErrorTags,
-} from "./error-reporting/index.js";
 export type {
 	ILogger,
 	LogContext,
@@ -62,20 +45,6 @@ export {
 	LINEAR_DEFAULT_ALLOWED_TOOLS,
 	READ_ONLY_ALLOWED_TOOLS,
 } from "./allowed-tools-defaults.js";
-export type {
-	BaseBranchResolution,
-	CommentThreadContext,
-	CyrusAgentSession,
-	CyrusAgentSessionEntry,
-	IssueContext,
-	IssueMinimal,
-	OpenedPullRequest,
-	ReadonlyRepoCheckout,
-	RepositoryContext,
-	SessionCheckout,
-	Workspace,
-	WritableRepoCheckout,
-} from "./CyrusAgentSession.js";
 // Configuration types
 export type {
 	EdgeConfig,
@@ -190,6 +159,20 @@ export {
 	isIssueUnassignedWebhook,
 	isNewCommentEvent,
 } from "./issue-tracker/index.js";
+export type {
+	BaseBranchResolution,
+	CommentThreadContext,
+	IssueContext,
+	IssueMinimal,
+	JingbongAgentSession,
+	JingbongAgentSessionEntry,
+	OpenedPullRequest,
+	ReadonlyRepoCheckout,
+	RepositoryContext,
+	SessionCheckout,
+	Workspace,
+	WritableRepoCheckout,
+} from "./JingbongAgentSession.js";
 // Internal Message Bus
 export type {
 	ContentChanges,
@@ -237,8 +220,8 @@ export {
 // Import them directly from that package instead of from jingbong-core
 export type {
 	SerializableEdgeWorkerState,
-	SerializedCyrusAgentSession,
-	SerializedCyrusAgentSessionEntry,
+	SerializedJingbongAgentSession,
+	SerializedJingbongAgentSessionEntry,
 	V3SerializableEdgeWorkerState,
 } from "./PersistenceManager.js";
 export {
@@ -257,14 +240,6 @@ export {
 	LINEAR_WEBHOOK_IPS,
 	WebhookIpValidator,
 } from "./security/index.js";
-// Simple Agent Runner types
-export type {
-	IAgentProgressEvent,
-	ISimpleAgentQueryOptions,
-	ISimpleAgentResult,
-	ISimpleAgentRunner,
-	ISimpleAgentRunnerConfig,
-} from "./simple-agent-runner-types.js";
 // Platform-agnostic webhook type aliases - exported from issue-tracker
 // These are now defined in issue-tracker/types.ts as aliases to Linear SDK webhook types
 // EdgeWorker and other high-level code should use these generic names via issue-tracker exports

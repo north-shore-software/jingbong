@@ -3,12 +3,7 @@ import { z } from "zod";
 /**
  * Supported runner/harness types for agent execution.
  */
-export const RunnerTypeSchema = z.enum([
-	"claude",
-	"gemini",
-	"codex",
-	"opencode",
-]);
+export const RunnerTypeSchema = z.enum(["claude", "codex", "opencode"]);
 export type RunnerType = z.infer<typeof RunnerTypeSchema>;
 
 /**
@@ -93,52 +88,6 @@ export type OpenCodeStateScope = z.infer<typeof OpenCodeStateScopeSchema>;
 export const OpenCodeConfigSchema = z.object({
 	stateScope: OpenCodeStateScopeSchema.optional(),
 	config: JsonObjectSchema.optional(),
-});
-
-/**
- * Tool restriction options for label-based prompts
- */
-const ToolRestrictionSchema = z.union([
-	z.array(z.string()),
-	z.literal("readOnly"),
-	z.literal("safe"),
-	z.literal("all"),
-	z.literal("coordinator"),
-]);
-
-/**
- * Label prompt configuration with optional tool restrictions.
- * Accepts either:
- * - Simple form: string[] (e.g., ["Bug", "Fix"])
- * - Complex form: { labels: string[], allowedTools?: ..., disallowedTools?: ... }
- */
-const LabelPromptConfigSchema = z.union([
-	// Simple form: just an array of label strings
-	z.array(z.string()),
-	// Complex form: object with labels and optional tool restrictions
-	z.object({
-		labels: z.array(z.string()),
-		allowedTools: ToolRestrictionSchema.optional(),
-		disallowedTools: z.array(z.string()).optional(),
-	}),
-]);
-
-/**
- * Label-based system prompt configuration
- */
-const LabelPromptsSchema = z.object({
-	debugger: LabelPromptConfigSchema.optional(),
-	builder: LabelPromptConfigSchema.optional(),
-	scoper: LabelPromptConfigSchema.optional(),
-	orchestrator: LabelPromptConfigSchema.optional(),
-});
-
-/**
- * Prompt type defaults configuration
- */
-const PromptTypeDefaultsSchema = z.object({
-	allowedTools: ToolRestrictionSchema.optional(),
-	disallowedTools: z.array(z.string()).optional(),
 });
 
 /**
@@ -284,16 +233,6 @@ export const SandboxConfigSchema = z.object({
 });
 
 /**
- * Global defaults for prompt types
- */
-const PromptDefaultsSchema = z.object({
-	debugger: PromptTypeDefaultsSchema.optional(),
-	builder: PromptTypeDefaultsSchema.optional(),
-	scoper: PromptTypeDefaultsSchema.optional(),
-	orchestrator: PromptTypeDefaultsSchema.optional(),
-});
-
-/**
  * Configuration for a Linear workspace's credentials.
  * Keyed by workspace ID in EdgeConfig.linearWorkspaces.
  */
@@ -345,9 +284,6 @@ export const RepositoryConfigSchema = z.object({
 	model: z.string().optional(),
 	fallbackModel: z.string().optional(),
 
-	// Label-based system prompt configuration
-	labelPrompts: LabelPromptsSchema.optional(),
-
 	// Repository-specific user access control
 	userAccessControl: UserAccessControlConfigSchema.optional(),
 
@@ -377,20 +313,11 @@ export const EdgeConfigSchema = z.object({
 	/** @deprecated Migrated into linearWorkspaces entries. */
 	linearWorkspaceSlug: z.string().optional(),
 
-	/** Ngrok auth token for tunnel creation */
-	ngrokAuthToken: z.string().optional(),
-
-	/** Stripe customer ID for billing */
-	stripeCustomerId: z.string().optional(),
-
 	/** Default Claude model to use across all repositories (e.g., "opus", "sonnet", "haiku") */
 	claudeDefaultModel: z.string().optional(),
 
 	/** Default Claude fallback model if primary Claude model is unavailable */
 	claudeDefaultFallbackModel: z.string().optional(),
-
-	/** Default Gemini model to use across all repositories (e.g., "gemini-2.5-pro") */
-	geminiDefaultModel: z.string().optional(),
 
 	/** Default Codex model to use across all repositories (e.g., "gpt-6-astra", "gpt-5.5", "gpt-5.3-codex") */
 	codexDefaultModel: z.string().optional(),
@@ -519,9 +446,6 @@ export const EdgeConfigSchema = z.object({
 	 * Applied to all repositories unless overridden.
 	 */
 	userAccessControl: UserAccessControlConfigSchema.optional(),
-
-	/** Global defaults for prompt types (tool restrictions per prompt type) */
-	promptDefaults: PromptDefaultsSchema.optional(),
 
 	/**
 	 * Sandbox configuration for network egress control.

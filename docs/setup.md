@@ -64,7 +64,7 @@ Configure:
 
 Sessions use whichever agent CLI you configure in `~/.jingbong/config.json` (or
 select via issue labels / `[agent=...]` / `[model=...]` description selectors):
-**OpenCode**, **Claude Code**, **Codex**, or **Gemini**.
+**OpenCode**, **Claude Code**, or **Codex**.
 
 - **Read-only isolation:** Every read-only session (`@jingbong <text>`, `cp`,
   `opt`, `🤔`, external PR mentions) restricts tools to read/search only and

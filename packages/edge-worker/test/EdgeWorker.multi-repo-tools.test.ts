@@ -126,10 +126,7 @@ vi.mock("fs/promises", () => ({
 }));
 
 import { LinearClient } from "@linear/sdk";
-import {
-	LINEAR_DEFAULT_ALLOWED_TOOLS,
-	READ_ONLY_ALLOWED_TOOLS,
-} from "jingbong-core";
+import { LINEAR_DEFAULT_ALLOWED_TOOLS } from "jingbong-core";
 import { LinearEventTransport } from "jingbong-linear-event-transport";
 import { AgentSessionManager } from "../src/AgentSessionManager.js";
 import { EdgeWorker } from "../src/EdgeWorker.js";
@@ -250,32 +247,6 @@ describe("EdgeWorker - Multi-Repo Tool Authorization", () => {
 			// Union of [Read, Write] and [Read, Bash, Edit] — verbatim, no
 			// implicit MCP appending.
 			expect(tools).toEqual(["Read", "Write", "Bash", "Edit"]);
-		});
-
-		it("should resolve presets before unioning", () => {
-			const repoA: RepositoryConfig = {
-				...mockConfig.repositories[0],
-				labelPrompts: {
-					debugger: {
-						labels: ["bug"],
-						allowedTools: "readOnly",
-					},
-				},
-			};
-			const repoB: RepositoryConfig = {
-				...mockConfig.repositories[1],
-				allowedTools: ["Read", "Bash", "Edit"],
-			};
-
-			const buildAllowedTools = getBuildAllowedTools(edgeWorker);
-			const tools = buildAllowedTools([repoA, repoB], "debugger");
-
-			// "readOnly" preset resolves to READ_ONLY_ALLOWED_TOOLS
-			// (the curated read-only set). Union with repoB's verbatim list.
-			const expectedUnion = [
-				...new Set([...READ_ONLY_ALLOWED_TOOLS, "Read", "Bash", "Edit"]),
-			];
-			expect(tools).toEqual(expectedUnion);
 		});
 
 		it("should NOT auto-append workspace MCP prefixes — they live in the explicit defaults", () => {
@@ -498,36 +469,6 @@ describe("EdgeWorker - Multi-Repo Tool Authorization", () => {
 
 			// Only Bash and SystemAccess are in ALL three
 			expect(tools).toEqual(expect.arrayContaining(["Bash", "SystemAccess"]));
-			expect(tools).toHaveLength(2);
-		});
-
-		it("should use prompt-type config for intersection across repos", () => {
-			const repoA: RepositoryConfig = {
-				...mockConfig.repositories[0],
-				labelPrompts: {
-					debugger: {
-						labels: ["bug"],
-						allowedTools: "readOnly",
-						disallowedTools: ["Bash", "Write", "DangerousTool"],
-					},
-				},
-			};
-			const repoB: RepositoryConfig = {
-				...mockConfig.repositories[1],
-				labelPrompts: {
-					debugger: {
-						labels: ["bug"],
-						allowedTools: "readOnly",
-						disallowedTools: ["Bash", "Edit", "DangerousTool"],
-					},
-				},
-			};
-
-			const buildDisallowedTools = getBuildDisallowedTools(edgeWorker);
-			const tools = buildDisallowedTools([repoA, repoB], "debugger");
-
-			// Intersection: Bash and DangerousTool
-			expect(tools).toEqual(expect.arrayContaining(["Bash", "DangerousTool"]));
 			expect(tools).toHaveLength(2);
 		});
 	});

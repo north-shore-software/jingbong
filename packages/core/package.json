@@ -1,7 +1,7 @@
 {
 	"name": "jingbong-core",
-	"version": "0.2.74",
-	"description": "Core business logic for Cyrus",
+	"version": "1.0.1",
+	"description": "Core business logic for Jingbong",
 	"repository": {
 		"type": "git",
 		"url": "git+https://github.com/north-shore-software/jingbong.git",

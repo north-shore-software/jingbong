@@ -1,6 +1,6 @@
 {
 	"name": "jingbong-github-event-transport",
-	"version": "0.2.74",
+	"version": "1.0.1",
 	"description": "GitHub event transport for receiving and verifying forwarded GitHub webhooks",
 	"repository": {
 		"type": "git",

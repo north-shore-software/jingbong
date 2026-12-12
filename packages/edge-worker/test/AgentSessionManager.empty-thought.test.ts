@@ -34,7 +34,7 @@ describe("AgentSessionManager - empty assistant thought suppression", () => {
 		postActivitySpy = mockActivitySink.postActivity as ReturnType<typeof vi.fn>;
 
 		manager = new AgentSessionManager();
-		manager.createCyrusAgentSession(
+		manager.createJingbongAgentSession(
 			sessionId,
 			issueId,
 			{

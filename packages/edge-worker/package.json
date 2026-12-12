@@ -1,6 +1,6 @@
 {
 	"name": "jingbong-edge-worker",
-	"version": "0.2.74",
+	"version": "1.0.1",
 	"description": "Unified edge worker for processing Linear issues with Claude",
 	"repository": {
 		"type": "git",
@@ -12,15 +12,12 @@
 	"types": "dist/index.d.ts",
 	"files": [
 		"dist",
-		"prompt-template-v2.md",
-		"prompt-template.md",
-		"label-prompt-template.md",
 		"prompts",
 		"comment-skills"
 	],
 	"scripts": {
-		"build": "tsgo && npm run copy-prompts",
-		"copy-prompts": "cp label-prompt-template.md dist/ && cp -r prompts dist/",
+		"build": "tsgo && pnpm run copy-prompts",
+		"copy-prompts": "cp -r prompts dist/",
 		"dev": "tsgo --watch",
 		"test": "vitest",
 		"test:run": "vitest run",
@@ -31,18 +28,15 @@
 	"dependencies": {
 		"@anthropic-ai/claude-agent-sdk": "0.3.281",
 		"@linear/sdk": "^64.0.0",
-		"@ngrok/ngrok": "^1.5.1",
 		"chokidar": "^4.0.3",
 		"jingbong-claude-runner": "workspace:*",
 		"jingbong-cloudflare-tunnel-client": "workspace:*",
 		"jingbong-codex-runner": "workspace:*",
 		"jingbong-core": "workspace:*",
-		"jingbong-gemini-runner": "workspace:*",
 		"jingbong-github-event-transport": "workspace:*",
 		"jingbong-linear-event-transport": "workspace:*",
 		"jingbong-mcp-tools": "workspace:*",
 		"jingbong-opencode-runner": "workspace:*",
-		"jingbong-simple-agent-runner": "workspace:*",
 		"fastify": "^5.12.7",
 		"fastify-mcp": "^2.1.0",
 		"file-type": "^21.3.2",

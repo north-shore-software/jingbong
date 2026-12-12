@@ -9,7 +9,7 @@ import type {
 	AgentSessionInfo,
 	SDKMessage,
 } from "jingbong-core";
-import type { CyrusSandboxFilesystem } from "./config/sandboxPolicy.js";
+import type { JingbongSandboxFilesystem } from "./config/sandboxPolicy.js";
 
 export type CodexConfigValue =
 	| string
@@ -55,7 +55,7 @@ export interface CodexRunnerConfig extends AgentRunnerConfig {
 	 * session runs under a granular per-thread sandbox policy instead of the
 	 * coarse default mode. Paths must be absolute.
 	 */
-	sandboxSettings?: CyrusSandboxFilesystem;
+	sandboxSettings?: JingbongSandboxFilesystem;
 	/**
 	 * Extra absolute paths made writable on top of the worktree (operator
 	 * whitelist, e.g. `~/.supabase`). Applied in both the default

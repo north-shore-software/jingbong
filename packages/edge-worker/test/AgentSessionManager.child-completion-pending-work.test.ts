@@ -58,7 +58,7 @@ describe("AgentSessionManager child completion with pending work", () => {
 			postActivity: vi.fn().mockResolvedValue({ activityId: "activity-1" }),
 			createAgentSession: vi.fn().mockResolvedValue("ext-session-1"),
 		};
-		manager.createCyrusAgentSession(
+		manager.createJingbongAgentSession(
 			childSessionId,
 			"child-issue",
 			{

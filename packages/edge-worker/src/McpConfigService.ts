@@ -2,16 +2,16 @@ import type { LinearClient } from "@linear/sdk";
 import type { McpServerConfig } from "jingbong-claude-runner";
 import type { IIssueTrackerService, RepositoryConfig } from "jingbong-core";
 import {
-	type CyrusToolsOptions,
-	createCyrusToolsServer,
+	createJingbongToolsServer,
+	type JingbongToolsOptions,
 } from "jingbong-mcp-tools";
 
-type CyrusToolsMcpContextEntry = {
+type JingbongToolsMcpContextEntry = {
 	contextId: string;
 	linearToken: string;
 	linearClient: LinearClient;
 	parentSessionId?: string;
-	prebuiltServer?: ReturnType<typeof createCyrusToolsServer>;
+	prebuiltServer?: ReturnType<typeof createJingbongToolsServer>;
 	createdAt: number;
 };
 
@@ -26,9 +26,11 @@ export interface McpConfigServiceDeps {
 		workspaceId: string,
 	) => (IIssueTrackerService & { getClient?: () => LinearClient }) | undefined;
 	/** Get the HTTP URL where the jingbong-tools MCP endpoint is registered */
-	getCyrusToolsMcpUrl: () => string;
-	/** Factory that creates CyrusToolsOptions with session callbacks */
-	createCyrusToolsOptions: (parentSessionId?: string) => CyrusToolsOptions;
+	getJingbongToolsMcpUrl: () => string;
+	/** Factory that creates JingbongToolsOptions with session callbacks */
+	createJingbongToolsOptions: (
+		parentSessionId?: string,
+	) => JingbongToolsOptions;
 }
 
 /**
@@ -37,11 +39,11 @@ export interface McpConfigServiceDeps {
  * Handles:
  * - Building inline MCP server configs (Linear, jingbong-tools)
  * - Merging file-based MCP config paths from repositories
- * - Cyrus-tools MCP context lifecycle management
+ * - jingbong-tools MCP context lifecycle management
  */
 export class McpConfigService {
 	private deps: McpConfigServiceDeps;
-	private contexts = new Map<string, CyrusToolsMcpContextEntry>();
+	private contexts = new Map<string, JingbongToolsMcpContextEntry>();
 
 	constructor(deps: McpConfigServiceDeps) {
 		this.deps = deps;
@@ -76,9 +78,9 @@ export class McpConfigService {
 			return {};
 		}
 		const linearClient = issueTracker.getClient();
-		const prebuiltServer = createCyrusToolsServer(
+		const prebuiltServer = createJingbongToolsServer(
 			linearClient,
-			this.deps.createCyrusToolsOptions(parentSessionId),
+			this.deps.createJingbongToolsOptions(parentSessionId),
 		);
 
 		this.contexts.set(contextId, {
@@ -91,7 +93,7 @@ export class McpConfigService {
 		});
 		this.pruneContexts();
 
-		const cyrusToolsAuthorizationHeader = this.getAuthorizationHeaderValue();
+		const jingbongToolsAuthorizationHeader = this.getAuthorizationHeaderValue();
 
 		// Workspace-level MCP servers — configured once regardless of repo count
 		// https://linear.app/docs/mcp
@@ -105,12 +107,12 @@ export class McpConfigService {
 			},
 			"jingbong-tools": {
 				type: "http",
-				url: this.deps.getCyrusToolsMcpUrl(),
+				url: this.deps.getJingbongToolsMcpUrl(),
 				headers: {
 					"x-jingbong-mcp-context-id": contextId,
-					...(cyrusToolsAuthorizationHeader
+					...(jingbongToolsAuthorizationHeader
 						? {
-								Authorization: cyrusToolsAuthorizationHeader,
+								Authorization: jingbongToolsAuthorizationHeader,
 							}
 						: {}),
 				},
@@ -155,7 +157,7 @@ export class McpConfigService {
 	 * Look up a stored jingbong-tools MCP context by its ID.
 	 * Used by the MCP endpoint handler to retrieve prebuilt servers.
 	 */
-	getContext(contextId: string): CyrusToolsMcpContextEntry | undefined {
+	getContext(contextId: string): JingbongToolsMcpContextEntry | undefined {
 		return this.contexts.get(contextId);
 	}
 

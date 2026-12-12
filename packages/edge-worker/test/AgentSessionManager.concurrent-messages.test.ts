@@ -35,7 +35,7 @@ describe("AgentSessionManager - concurrent message handling", () => {
 		manager = new AgentSessionManager();
 		// Platform defaults to "linear", which auto-assigns externalSessionId = sessionId
 		// so activities can be posted to the sink.
-		manager.createCyrusAgentSession(
+		manager.createJingbongAgentSession(
 			sessionId,
 			issueId,
 			{

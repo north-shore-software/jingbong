@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { createCyrusToolsServer } from "../../../src/tools/jingbong-tools/index.js";
+import { createJingbongToolsServer } from "../../../src/tools/jingbong-tools/index.js";
 
 describe("linear_get_child_issues tool integration", () => {
-	it("should create cyrus tools server with expected structure", () => {
-		const server = createCyrusToolsServer({} as any);
+	it("should create jingbong tools server with expected structure", () => {
+		const server = createJingbongToolsServer({} as any);
 
 		// Verify the server has the expected MCP SDK structure
 		expect(server).toBeDefined();
@@ -13,15 +13,8 @@ describe("linear_get_child_issues tool integration", () => {
 	});
 
 	it("should have created server with proper configuration", () => {
-		const server = createCyrusToolsServer({} as any, {
+		const server = createJingbongToolsServer({} as any, {
 			parentSessionId: "parent-123",
-			onSessionCreated: (child, parent) => {
-				console.log(`Session created: ${child} -> ${parent}`);
-			},
-			onFeedbackDelivery: async (child, message) => {
-				console.log(`Feedback: ${child} -> ${message}`);
-				return true;
-			},
 		});
 
 		// Basic server structure check
@@ -30,35 +23,25 @@ describe("linear_get_child_issues tool integration", () => {
 	});
 
 	it("should verify tool exists through successful server creation", () => {
-		// Since we can't easily access the tools array from the MCP server,
-		// we verify the tool exists by checking that server creation succeeds
-		// The actual testing of the tool functionality happens through
-		// the test script that uses the ClaudeRunner to call the tool
+		expect(() => createJingbongToolsServer({} as any)).not.toThrow();
 
-		// Create a server to ensure it doesn't throw
-		expect(() => createCyrusToolsServer({} as any)).not.toThrow();
-
-		// Create another server with options to ensure configuration works
 		expect(() =>
-			createCyrusToolsServer({} as any, {
+			createJingbongToolsServer({} as any, {
 				parentSessionId: "test-parent",
 			}),
 		).not.toThrow();
 	});
 
 	it("should handle different configuration options", () => {
-		// Test with minimal config
-		const server1 = createCyrusToolsServer({} as any);
+		const server1 = createJingbongToolsServer({} as any);
 		expect(server1).toBeDefined();
 
-		// Test with full config
-		const server2 = createCyrusToolsServer({} as any, {
+		const server2 = createJingbongToolsServer({} as any, {
 			parentSessionId: "parent-456",
 		});
 		expect(server2).toBeDefined();
 
-		// Test with empty options
-		const server3 = createCyrusToolsServer({} as any, {});
+		const server3 = createJingbongToolsServer({} as any, {});
 		expect(server3).toBeDefined();
 	});
 });

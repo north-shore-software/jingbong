@@ -299,8 +299,8 @@ export class EgressProxy {
 		);
 
 		const attrs = [
-			{ name: "commonName", value: "Cyrus Egress Proxy CA" },
-			{ name: "organizationName", value: "Cyrus" },
+			{ name: "commonName", value: "Jingbong Egress Proxy CA" },
+			{ name: "organizationName", value: "Jingbong" },
 		];
 		cert.setSubject(attrs);
 		cert.setIssuer(attrs);

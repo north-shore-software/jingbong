@@ -14,7 +14,6 @@ vi.mock("fs/promises", () => ({
 // Mock dependencies
 vi.mock("jingbong-claude-runner");
 vi.mock("jingbong-codex-runner");
-vi.mock("jingbong-gemini-runner");
 vi.mock("jingbong-linear-event-transport");
 vi.mock("@linear/sdk");
 vi.mock("../src/SharedApplicationServer.js", () => ({
@@ -36,7 +35,7 @@ vi.mock("../src/AgentSessionManager.js", () => ({
 		return {
 			getAllAgentRunners: vi.fn().mockReturnValue([]),
 			getAllSessions: vi.fn().mockReturnValue([]),
-			createCyrusAgentSession: vi.fn(),
+			createJingbongAgentSession: vi.fn(),
 			getSession: vi.fn(),
 			getActiveSessionsByIssueId: vi.fn().mockReturnValue([]),
 			setActivitySink: vi.fn(),
@@ -189,7 +188,7 @@ describe("EdgeWorker - Version Endpoint", () => {
 
 			expect(mockReply.status).toHaveBeenCalledWith(200);
 			expect(mockReply.send).toHaveBeenCalledWith({
-				cyrus_cli_version: null,
+				jingbong_version: null,
 			});
 		});
 
@@ -240,7 +239,7 @@ describe("EdgeWorker - Version Endpoint", () => {
 
 			expect(mockReply.status).toHaveBeenCalledWith(200);
 			expect(mockReply.send).toHaveBeenCalledWith({
-				cyrus_cli_version: "1.2.3",
+				jingbong_version: "1.2.3",
 			});
 		});
 
@@ -293,7 +292,7 @@ describe("EdgeWorker - Version Endpoint", () => {
 			expect(mockReply.status).toHaveBeenCalledWith(200);
 			// Empty string is truthy for ?? operator, so it returns empty string
 			expect(mockReply.send).toHaveBeenCalledWith({
-				cyrus_cli_version: "",
+				jingbong_version: "",
 			});
 		});
 	});

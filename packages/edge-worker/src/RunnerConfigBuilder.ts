@@ -11,8 +11,8 @@ import type {
 } from "jingbong-claude-runner";
 import type {
 	AgentRunnerConfig,
-	CyrusAgentSession,
 	ILogger,
+	JingbongAgentSession,
 	OnAskUserQuestion,
 	OpenCodeConfigOverrides,
 	RepositoryConfig,
@@ -57,7 +57,7 @@ export interface IRunnerSelector {
  * Input for building an issue session runner config.
  */
 export interface IssueRunnerConfigInput {
-	session: CyrusAgentSession;
+	session: JingbongAgentSession;
 	repository: RepositoryConfig;
 	sessionId: string;
 	systemPrompt: string | undefined;
@@ -237,11 +237,6 @@ export class RunnerConfigBuilder {
 			modelOverride = this.runnerSelector.getDefaultModelForRunner("claude");
 			fallbackModelOverride =
 				this.runnerSelector.getDefaultFallbackModelForRunner("claude");
-		} else if (input.session.geminiSessionId && runnerType !== "gemini") {
-			runnerType = "gemini";
-			modelOverride = this.runnerSelector.getDefaultModelForRunner("gemini");
-			fallbackModelOverride =
-				this.runnerSelector.getDefaultFallbackModelForRunner("gemini");
 		} else if (input.session.codexSessionId && runnerType !== "codex") {
 			runnerType = "codex";
 			modelOverride = this.runnerSelector.getDefaultModelForRunner("codex");

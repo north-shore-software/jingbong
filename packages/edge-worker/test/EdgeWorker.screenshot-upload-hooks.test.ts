@@ -6,7 +6,6 @@ import {
 	isAgentSessionCreatedWebhook,
 	isAgentSessionPromptedWebhook,
 } from "jingbong-core";
-import { GeminiRunner } from "jingbong-gemini-runner";
 import { LinearEventTransport } from "jingbong-linear-event-transport";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentSessionManager } from "../src/AgentSessionManager.js";
@@ -26,7 +25,6 @@ vi.mock("fs/promises", () => ({
 // Mock dependencies
 vi.mock("jingbong-claude-runner");
 vi.mock("jingbong-codex-runner");
-vi.mock("jingbong-gemini-runner");
 vi.mock("jingbong-linear-event-transport");
 vi.mock("@linear/sdk");
 vi.mock("../src/SharedApplicationServer.js");
@@ -63,7 +61,6 @@ describe("EdgeWorker - Screenshot Upload Guidance Hooks", () => {
 	let mockConfig: EdgeWorkerConfig;
 	let mockLinearClient: any;
 	let mockClaudeRunner: any;
-	let mockGeminiRunner: any;
 	let mockAgentSessionManager: any;
 	let capturedRunnerConfig: any = null;
 
@@ -138,22 +135,6 @@ describe("EdgeWorker - Screenshot Upload Guidance Hooks", () => {
 			return mockClaudeRunner;
 		});
 
-		// Mock GeminiRunner
-		mockGeminiRunner = {
-			supportsStreamingInput: false,
-			start: vi.fn().mockResolvedValue({ sessionId: "gemini-session-123" }),
-			startStreaming: vi
-				.fn()
-				.mockResolvedValue({ sessionId: "gemini-session-123" }),
-			stop: vi.fn(),
-			isStreaming: vi.fn().mockReturnValue(false),
-			addStreamMessage: vi.fn(),
-			updatePromptVersions: vi.fn(),
-		};
-		vi.mocked(GeminiRunner).mockImplementation(function (_config: any) {
-			return mockGeminiRunner;
-		});
-
 		// Mock AgentSessionManager
 		const mockSession: any = {
 			id: "agent-session-123",
@@ -162,7 +143,7 @@ describe("EdgeWorker - Screenshot Upload Guidance Hooks", () => {
 			repositories: [{ repositoryId: "test-repo", baseBranchName: "main" }],
 		};
 		mockAgentSessionManager = {
-			createCyrusAgentSession: vi.fn().mockReturnValue(mockSession),
+			createJingbongAgentSession: vi.fn().mockReturnValue(mockSession),
 			getSession: vi.fn().mockReturnValue(mockSession),
 			addAgentRunner: vi.fn(),
 			getAllAgentRunners: vi.fn().mockReturnValue([]),

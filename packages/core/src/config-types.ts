@@ -1,10 +1,10 @@
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { Workspace } from "./CyrusAgentSession.js";
 // Import types for use in this file
 import type { EdgeConfig, RepositoryConfig } from "./config-schemas.js";
 import type { Issue } from "./issue-tracker/types.js";
+import type { Workspace } from "./JingbongAgentSession.js";
 
 // Re-export schemas and types from config-schemas
 export {

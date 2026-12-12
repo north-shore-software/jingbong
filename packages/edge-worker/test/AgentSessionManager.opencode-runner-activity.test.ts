@@ -48,7 +48,7 @@ describe("AgentSessionManager - OpenCode activity mapping", () => {
 		postActivitySpy = vi.spyOn(mockActivitySink, "postActivity");
 		manager = new AgentSessionManager();
 
-		manager.createCyrusAgentSession(
+		manager.createJingbongAgentSession(
 			sessionId,
 			issueId,
 			{

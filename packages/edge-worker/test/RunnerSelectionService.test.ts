@@ -5,7 +5,6 @@ import { RunnerSelectionService } from "../src/RunnerSelectionService.js";
 const envKeys = [
 	"CLAUDE_CODE_OAUTH_TOKEN",
 	"ANTHROPIC_API_KEY",
-	"GEMINI_API_KEY",
 	"OPENAI_API_KEY",
 	"OPENCODE_API_KEY",
 ] as const;

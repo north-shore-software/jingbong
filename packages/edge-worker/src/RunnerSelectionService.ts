@@ -32,9 +32,6 @@ export class RunnerSelectionService {
 		if (process.env.CLAUDE_CODE_OAUTH_TOKEN || process.env.ANTHROPIC_API_KEY) {
 			available.push("claude");
 		}
-		if (process.env.GEMINI_API_KEY) {
-			available.push("gemini");
-		}
 		if (process.env.OPENAI_API_KEY) {
 			available.push("codex");
 		}
@@ -55,9 +52,6 @@ export class RunnerSelectionService {
 				this.config.claudeDefaultModel || this.config.defaultModel || "opus"
 			);
 		}
-		if (runnerType === "gemini") {
-			return this.config.geminiDefaultModel || "gemini-2.5-pro";
-		}
 		if (runnerType === "opencode") {
 			return this.config.opencodeDefaultModel;
 		}
@@ -77,9 +71,6 @@ export class RunnerSelectionService {
 				this.config.defaultFallbackModel ||
 				"sonnet"
 			);
-		}
-		if (runnerType === "gemini") {
-			return "gemini-2.5-flash";
 		}
 		if (runnerType === "codex") {
 			return "gpt-5.2-codex";
@@ -112,11 +103,11 @@ export class RunnerSelectionService {
 	 * Determine runner type and model using labels + issue description tags.
 	 *
 	 * Supported description tags:
-	 * - [agent=claude|gemini|codex|opencode]
+	 * - [agent=claude|codex|opencode]
 	 * - [model=<model-name>]
 	 *
 	 * Supported Linear label selectors:
-	 * - <provider>/<model>, where provider is claude, gemini, codex, or openai
+	 * - <provider>/<model>, where provider is claude, codex, or openai
 	 * - opencode/<provider>/<model> for OpenCode provider-qualified models
 	 *
 	 * Precedence:
@@ -147,13 +138,11 @@ export class RunnerSelectionService {
 
 		const defaultModelByRunner: Record<RunnerType, string | undefined> = {
 			claude: this.getDefaultModelForRunner("claude"),
-			gemini: this.getDefaultModelForRunner("gemini"),
 			codex: this.getDefaultModelForRunner("codex"),
 			opencode: this.getDefaultModelForRunner("opencode"),
 		};
 		const defaultFallbackByRunner: Record<RunnerType, string | undefined> = {
 			claude: this.getDefaultFallbackModelForRunner("claude"),
-			gemini: this.getDefaultFallbackModelForRunner("gemini"),
 			codex: this.getDefaultFallbackModelForRunner("codex"),
 			opencode: this.getDefaultFallbackModelForRunner("opencode"),
 		};
@@ -173,7 +162,6 @@ export class RunnerSelectionService {
 			) {
 				return "opencode";
 			}
-			if (normalizedModel.startsWith("gemini")) return "gemini";
 			if (
 				normalizedModel === "fable" ||
 				normalizedModel === "opus" ||
@@ -200,28 +188,6 @@ export class RunnerSelectionService {
 				if (normalizedModel === "haiku") return "sonnet";
 				return "sonnet";
 			}
-			if (runnerType === "gemini") {
-				if (
-					normalizedModel === "gemini-3" ||
-					normalizedModel === "gemini-3-pro" ||
-					normalizedModel === "gemini-3-pro-preview"
-				) {
-					return "gemini-2.5-pro";
-				}
-				if (
-					normalizedModel === "gemini-2.5-pro" ||
-					normalizedModel === "gemini-2.5"
-				) {
-					return "gemini-2.5-flash";
-				}
-				if (normalizedModel === "gemini-2.5-flash") {
-					return "gemini-2.5-flash-lite";
-				}
-				if (normalizedModel === "gemini-2.5-flash-lite") {
-					return "gemini-2.5-flash-lite";
-				}
-				return "gemini-2.5-flash";
-			}
 			if (runnerType === "opencode") {
 				return defaultFallbackByRunner.opencode;
 			}
@@ -235,7 +201,6 @@ export class RunnerSelectionService {
 			if (!name) return undefined;
 			if (name === "opencode") return "opencode";
 			if (name === "codex" || name === "openai") return "codex";
-			if (name === "gemini") return "gemini";
 			if (name === "claude") return "claude";
 			return undefined;
 		};
@@ -251,9 +216,6 @@ export class RunnerSelectionService {
 				lowercaseLabels.includes("openai")
 			) {
 				return "codex";
-			}
-			if (lowercaseLabels.includes("gemini")) {
-				return "gemini";
 			}
 			if (lowercaseLabels.includes("claude")) {
 				return "claude";
@@ -294,26 +256,6 @@ export class RunnerSelectionService {
 			);
 			if (codexModelLabel) {
 				return codexModelLabel;
-			}
-
-			if (
-				lowercaseLabels.includes("gemini-2.5-pro") ||
-				lowercaseLabels.includes("gemini-2.5")
-			) {
-				return "gemini-2.5-pro";
-			}
-			if (lowercaseLabels.includes("gemini-2.5-flash")) {
-				return "gemini-2.5-flash";
-			}
-			if (lowercaseLabels.includes("gemini-2.5-flash-lite")) {
-				return "gemini-2.5-flash-lite";
-			}
-			if (
-				lowercaseLabels.includes("gemini-3") ||
-				lowercaseLabels.includes("gemini-3-pro") ||
-				lowercaseLabels.includes("gemini-3-pro-preview")
-			) {
-				return "gemini-3-pro-preview";
 			}
 
 			if (lowercaseLabels.includes("fable")) return "fable";

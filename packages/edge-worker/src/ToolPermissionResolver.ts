@@ -212,33 +212,16 @@ export class ToolPermissionResolver {
 	 */
 	private buildAllowedToolsForRepo(
 		repository: RepositoryConfig,
-		promptType?: PromptType,
+		_promptType?: PromptType,
 	): string[] {
 		// Priority order:
-		// 1. Repository-specific prompt type configuration
-		const promptConfig = promptType
-			? repository.labelPrompts?.[promptType]
-			: undefined;
-		const promptAllowedTools =
-			promptConfig && !Array.isArray(promptConfig)
-				? promptConfig.allowedTools
-				: undefined;
-		if (promptAllowedTools) {
-			return this.resolveToolPreset(promptAllowedTools);
-		}
-		// 2. Global prompt type defaults
-		if (promptType && this.config.promptDefaults?.[promptType]?.allowedTools) {
-			return this.resolveToolPreset(
-				this.config.promptDefaults[promptType].allowedTools,
-			);
-		}
-		// 3. Repository-level allowed tools (verbatim — no platform-default
+		// 1. Repository-level allowed tools (verbatim — no platform-default
 		//    merging; if the operator narrows the list, they get the narrow
 		//    list).
 		if (repository.allowedTools && repository.allowedTools.length > 0) {
 			return repository.allowedTools;
 		}
-		// 4. Workspace default allowed tools (the platform default the
+		// 2. Workspace default allowed tools (the platform default the
 		//    surrounding `buildAllowedTools` / `buildGithubAllowedTools`
 		//    swapped in, if any).
 		if (
@@ -247,7 +230,7 @@ export class ToolPermissionResolver {
 		) {
 			return this.config.linearAllowedTools;
 		}
-		// 5. Final fallback — Linear platform default.
+		// 3. Final fallback — Linear platform default.
 		return [...LINEAR_DEFAULT_ALLOWED_TOOLS];
 	}
 
@@ -310,36 +293,17 @@ export class ToolPermissionResolver {
 	 */
 	private buildDisallowedToolsForRepo(
 		repository: RepositoryConfig,
-		promptType?: PromptType,
+		_promptType?: PromptType,
 	): string[] {
-		// Priority order (same as allowedTools):
-		// 1. Repository-specific prompt type configuration
-		const promptConfig = promptType
-			? repository.labelPrompts?.[promptType]
-			: undefined;
-		const promptDisallowedTools =
-			promptConfig && !Array.isArray(promptConfig)
-				? promptConfig.disallowedTools
-				: undefined;
-		if (promptDisallowedTools) {
-			return promptDisallowedTools;
-		}
-		// 2. Global prompt type defaults
-		if (
-			promptType &&
-			this.config.promptDefaults?.[promptType]?.disallowedTools
-		) {
-			return this.config.promptDefaults[promptType].disallowedTools;
-		}
-		// 3. Repository-level disallowed tools
+		// 1. Repository-level disallowed tools
 		if (repository.disallowedTools) {
 			return repository.disallowedTools;
 		}
-		// 4. Global default disallowed tools
+		// 2. Global default disallowed tools
 		if (this.config.defaultDisallowedTools) {
 			return this.config.defaultDisallowedTools;
 		}
-		// 5. No defaults for disallowedTools
+		// 3. No defaults for disallowedTools
 		return [];
 	}
 }

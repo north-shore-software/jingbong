@@ -7,9 +7,9 @@
 
 import type {
 	BaseBranchResolution,
-	CyrusAgentSession,
 	GuidanceRule,
 	Issue,
+	JingbongAgentSession,
 	RepositoryConfig,
 	WebhookAgentSession,
 } from "jingbong-core";
@@ -65,7 +65,7 @@ export type PromptType =
 export interface PromptAssemblyInput {
 	// ===== Session Context =====
 	/** The Cyrus agent session */
-	session: CyrusAgentSession;
+	session: JingbongAgentSession;
 
 	/** Full issue details */
 	fullIssue: Issue;

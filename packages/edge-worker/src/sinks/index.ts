@@ -19,5 +19,4 @@ export type {
 	ActivitySignal,
 	IActivitySink,
 } from "./IActivitySink.js";
-export { LinearActivitySink } from "./LinearActivitySink.js";
 export { NoopActivitySink } from "./NoopActivitySink.js";

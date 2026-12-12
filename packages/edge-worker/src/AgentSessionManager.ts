@@ -14,16 +14,16 @@ import {
 	type AgentPendingWork,
 	AgentSessionStatus,
 	AgentSessionType,
-	type CyrusAgentSession,
-	type CyrusAgentSessionEntry,
 	createLogger,
 	type IAgentRunner,
 	type ILogger,
 	type IssueMinimal,
+	type JingbongAgentSession,
+	type JingbongAgentSessionEntry,
 	type RepositoryContext,
 	type RunnerType,
-	type SerializedCyrusAgentSession,
-	type SerializedCyrusAgentSessionEntry,
+	type SerializedJingbongAgentSession,
+	type SerializedJingbongAgentSessionEntry,
 	type Workspace,
 } from "jingbong-core";
 
@@ -69,16 +69,18 @@ export declare interface AgentSessionManager {
 export class AgentSessionManager extends EventEmitter {
 	private logger: ILogger;
 	private activitySinks: Map<string, IActivitySink> = new Map(); // Per-session activity sinks
-	private sessions: Map<string, CyrusAgentSession> = new Map();
-	private entries: Map<string, CyrusAgentSessionEntry[]> = new Map(); // Stores a list of session entries per each session by its id
+	private sessions: Map<string, JingbongAgentSession> = new Map();
+	private entries: Map<string, JingbongAgentSessionEntry[]> = new Map(); // Stores a list of session entries per each session by its id
 	private activeTasksBySession: Map<string, string> = new Map(); // Maps session ID to active Task tool use ID
 	private toolCallsByToolUseId: Map<string, { name: string; input: any }> =
 		new Map(); // Track tool calls by their tool_use_id
 	private lastAssistantBodyBySession: Map<string, string> = new Map(); // Buffer: last assistant text per session for posting as response on result
 	private lastAssistantBodyIsToolInputBySession: Map<string, boolean> =
 		new Map(); // Whether the buffered body above is a tool_use input JSON (no trailing assistant text) — guards against posting raw JSON as the "response" (CYPACK-1177)
-	private bufferedAssistantEntryBySession: Map<string, CyrusAgentSessionEntry> =
-		new Map(); // One-behind buffer: holds last assistant entry until next message or result
+	private bufferedAssistantEntryBySession: Map<
+		string,
+		JingbongAgentSessionEntry
+	> = new Map(); // One-behind buffer: holds last assistant entry until next message or result
 	private taskSubjectsByToolUseId: Map<string, string> = new Map(); // Cache TaskCreate subjects by toolUseId until result arrives with task ID
 	private taskSubjectsById: Map<string, string> = new Map(); // Cache task subjects by task ID (e.g., "1" → "Fix login bug")
 	private activeStatusActivitiesBySession: Map<string, string> = new Map(); // Maps session ID to active compacting status activity ID
@@ -160,14 +162,14 @@ export class AgentSessionManager extends EventEmitter {
 	 *                   Only "linear" sessions will have activities streamed to Linear.
 	 * @param repositories - Repository contexts for the session (defaults to empty array)
 	 */
-	createCyrusAgentSession(
+	createJingbongAgentSession(
 		sessionId: string,
 		issueId: string,
 		issueMinimal: IssueMinimal,
 		workspace: Workspace,
 		platform: "linear" | "github" = "linear",
 		repositories: RepositoryContext[] = [],
-	): CyrusAgentSession {
+	): JingbongAgentSession {
 		const log = this.logger.withContext({
 			sessionId,
 			platform,
@@ -175,7 +177,7 @@ export class AgentSessionManager extends EventEmitter {
 		});
 		log.info(`Tracking session for issue ${issueId}`);
 
-		const agentSession: CyrusAgentSession = {
+		const agentSession: JingbongAgentSession = {
 			id: sessionId,
 			// Only Linear sessions have a valid external session ID for posting activities
 			externalSessionId: platform === "linear" ? sessionId : undefined,
@@ -220,18 +222,14 @@ export class AgentSessionManager extends EventEmitter {
 		// Determine which runner is being used
 		const runner = linearSession.agentRunner;
 		const runnerType =
-			runner?.constructor.name === "GeminiRunner"
-				? "gemini"
-				: runner?.constructor.name === "CodexRunner"
-					? "codex"
-					: runner?.constructor.name === "OpenCodeRunner"
-						? "opencode"
-						: "claude";
+			runner?.constructor.name === "CodexRunner"
+				? "codex"
+				: runner?.constructor.name === "OpenCodeRunner"
+					? "opencode"
+					: "claude";
 
 		// Update the appropriate session ID based on runner type
-		if (runnerType === "gemini") {
-			linearSession.geminiSessionId = claudeSystemMessage.session_id;
-		} else if (runnerType === "codex") {
+		if (runnerType === "codex") {
 			linearSession.codexSessionId = claudeSystemMessage.session_id;
 		} else if (runnerType === "opencode") {
 			linearSession.opencodeSessionId = claudeSystemMessage.session_id;
@@ -255,7 +253,7 @@ export class AgentSessionManager extends EventEmitter {
 	private async createSessionEntry(
 		sessionId: string,
 		sdkMessage: SDKUserMessage | SDKAssistantMessage,
-	): Promise<CyrusAgentSessionEntry> {
+	): Promise<JingbongAgentSessionEntry> {
 		// Extract tool info if this is an assistant message
 		const toolInfo =
 			sdkMessage.type === "assistant" ? this.extractToolInfo(sdkMessage) : null;
@@ -276,23 +274,19 @@ export class AgentSessionManager extends EventEmitter {
 		const session = this.sessions.get(sessionId);
 		const runner = session?.agentRunner;
 		const runnerType =
-			runner?.constructor.name === "GeminiRunner"
-				? "gemini"
-				: runner?.constructor.name === "CodexRunner"
-					? "codex"
-					: runner?.constructor.name === "OpenCodeRunner"
-						? "opencode"
-						: "claude";
+			runner?.constructor.name === "CodexRunner"
+				? "codex"
+				: runner?.constructor.name === "OpenCodeRunner"
+					? "opencode"
+					: "claude";
 
-		const sessionEntry: CyrusAgentSessionEntry = {
+		const sessionEntry: JingbongAgentSessionEntry = {
 			// Set the appropriate session ID based on runner type
-			...(runnerType === "gemini"
-				? { geminiSessionId: sdkMessage.session_id }
-				: runnerType === "codex"
-					? { codexSessionId: sdkMessage.session_id }
-					: runnerType === "opencode"
-						? { opencodeSessionId: sdkMessage.session_id }
-						: { claudeSessionId: sdkMessage.session_id }),
+			...(runnerType === "codex"
+				? { codexSessionId: sdkMessage.session_id }
+				: runnerType === "opencode"
+					? { opencodeSessionId: sdkMessage.session_id }
+					: { claudeSessionId: sdkMessage.session_id }),
 			type: sdkMessage.type,
 			content: this.extractContent(sdkMessage),
 			metadata: {
@@ -642,7 +636,7 @@ export class AgentSessionManager extends EventEmitter {
 	private async updateSessionStatus(
 		sessionId: string,
 		status: AgentSessionStatus,
-		additionalMetadata?: Partial<CyrusAgentSession["metadata"]>,
+		additionalMetadata?: Partial<JingbongAgentSession["metadata"]>,
 	): Promise<void> {
 		const session = this.sessions.get(sessionId);
 		if (!session) return;
@@ -668,13 +662,11 @@ export class AgentSessionManager extends EventEmitter {
 		const session = this.sessions.get(sessionId);
 		const runner = session?.agentRunner;
 		const runnerType =
-			runner?.constructor.name === "GeminiRunner"
-				? "gemini"
-				: runner?.constructor.name === "CodexRunner"
-					? "codex"
-					: runner?.constructor.name === "OpenCodeRunner"
-						? "opencode"
-						: "claude";
+			runner?.constructor.name === "CodexRunner"
+				? "codex"
+				: runner?.constructor.name === "OpenCodeRunner"
+					? "opencode"
+					: "claude";
 
 		// For error results, content may be in errors[] rather than result.
 		const resultText =
@@ -730,15 +722,13 @@ export class AgentSessionManager extends EventEmitter {
 			return;
 		}
 
-		const resultEntry: CyrusAgentSessionEntry = {
+		const resultEntry: JingbongAgentSessionEntry = {
 			// Set the appropriate session ID based on runner type
-			...(runnerType === "gemini"
-				? { geminiSessionId: resultMessage.session_id }
-				: runnerType === "codex"
-					? { codexSessionId: resultMessage.session_id }
-					: runnerType === "opencode"
-						? { opencodeSessionId: resultMessage.session_id }
-						: { claudeSessionId: resultMessage.session_id }),
+			...(runnerType === "codex"
+				? { codexSessionId: resultMessage.session_id }
+				: runnerType === "opencode"
+					? { opencodeSessionId: resultMessage.session_id }
+					: { claudeSessionId: resultMessage.session_id }),
 			type: "result",
 			content,
 			metadata: {
@@ -869,7 +859,7 @@ export class AgentSessionManager extends EventEmitter {
 	 * Extract tool result content and error status from session entry
 	 */
 	private extractToolResult(
-		entry: CyrusAgentSessionEntry,
+		entry: JingbongAgentSessionEntry,
 	): { content: string; isError: boolean } | null {
 		// Check if we have the error status in metadata
 		const isError = entry.metadata?.toolResultError || false;
@@ -884,7 +874,7 @@ export class AgentSessionManager extends EventEmitter {
 	 * Sync session entry to external tracker (create AgentActivity)
 	 */
 	private async syncEntryToActivitySink(
-		entry: CyrusAgentSessionEntry,
+		entry: JingbongAgentSessionEntry,
 		sessionId: string,
 	): Promise<void> {
 		const log = this.sessionLog(sessionId);
@@ -1308,21 +1298,21 @@ export class AgentSessionManager extends EventEmitter {
 	/**
 	 * Get session by ID
 	 */
-	getSession(sessionId: string): CyrusAgentSession | undefined {
+	getSession(sessionId: string): JingbongAgentSession | undefined {
 		return this.sessions.get(sessionId);
 	}
 
 	/**
 	 * Get session entries by session ID
 	 */
-	getSessionEntries(sessionId: string): CyrusAgentSessionEntry[] {
+	getSessionEntries(sessionId: string): JingbongAgentSessionEntry[] {
 		return this.entries.get(sessionId) || [];
 	}
 
 	/**
 	 * Get all active sessions
 	 */
-	getActiveSessions(): CyrusAgentSession[] {
+	getActiveSessions(): JingbongAgentSession[] {
 		return Array.from(this.sessions.values()).filter(
 			(session) => session.status === AgentSessionStatus.Active,
 		);
@@ -1356,7 +1346,7 @@ export class AgentSessionManager extends EventEmitter {
 	/**
 	 * Resolve the issue ID from a session, checking issueContext first then deprecated issueId.
 	 */
-	private getSessionIssueId(session: CyrusAgentSession): string | undefined {
+	private getSessionIssueId(session: JingbongAgentSession): string | undefined {
 		return session.issueContext?.issueId ?? session.issueId;
 	}
 
@@ -1373,7 +1363,7 @@ export class AgentSessionManager extends EventEmitter {
 	/**
 	 * Get sessions by issue ID
 	 */
-	getSessionsByIssueId(issueId: string): CyrusAgentSession[] {
+	getSessionsByIssueId(issueId: string): JingbongAgentSession[] {
 		return Array.from(this.sessions.values()).filter(
 			(session) => this.getSessionIssueId(session) === issueId,
 		);
@@ -1382,7 +1372,7 @@ export class AgentSessionManager extends EventEmitter {
 	/**
 	 * Get active sessions by issue ID
 	 */
-	getActiveSessionsByIssueId(issueId: string): CyrusAgentSession[] {
+	getActiveSessionsByIssueId(issueId: string): JingbongAgentSession[] {
 		return Array.from(this.sessions.values()).filter(
 			(session) =>
 				this.getSessionIssueId(session) === issueId &&
@@ -1394,7 +1384,7 @@ export class AgentSessionManager extends EventEmitter {
 	 * Get active sessions where the issue's branch name matches the given branch.
 	 * Useful for detecting when multiple sessions share the same worktree.
 	 */
-	getActiveSessionsByBranchName(branchName: string): CyrusAgentSession[] {
+	getActiveSessionsByBranchName(branchName: string): JingbongAgentSession[] {
 		return Array.from(this.sessions.values()).filter(
 			(session) =>
 				session.status === AgentSessionStatus.Active &&
@@ -1409,7 +1399,7 @@ export class AgentSessionManager extends EventEmitter {
 	getSessionsByBaseBranch(
 		baseBranchName: string,
 		repositoryId: string,
-	): CyrusAgentSession[] {
+	): JingbongAgentSession[] {
 		return Array.from(this.sessions.values()).filter(
 			(session) =>
 				session.status === AgentSessionStatus.Active &&
@@ -1428,7 +1418,7 @@ export class AgentSessionManager extends EventEmitter {
 	 */
 	getActiveMultiRepoSessionForRepository(
 		repositoryId: string,
-	): CyrusAgentSession | null {
+	): JingbongAgentSession | null {
 		for (const session of this.sessions.values()) {
 			if (session.status !== AgentSessionStatus.Active) continue;
 			if (!session.workspace.repoPaths) continue; // not multi-repo
@@ -1445,7 +1435,7 @@ export class AgentSessionManager extends EventEmitter {
 	/**
 	 * Get all sessions
 	 */
-	getAllSessions(): CyrusAgentSession[] {
+	getAllSessions(): JingbongAgentSession[] {
 		return Array.from(this.sessions.values());
 	}
 
@@ -1653,11 +1643,11 @@ export class AgentSessionManager extends EventEmitter {
 	 * Serialize Agent Session state for persistence
 	 */
 	serializeState(): {
-		sessions: Record<string, SerializedCyrusAgentSession>;
-		entries: Record<string, SerializedCyrusAgentSessionEntry[]>;
+		sessions: Record<string, SerializedJingbongAgentSession>;
+		entries: Record<string, SerializedJingbongAgentSessionEntry[]>;
 	} {
-		const sessions: Record<string, SerializedCyrusAgentSession> = {};
-		const entries: Record<string, SerializedCyrusAgentSessionEntry[]> = {};
+		const sessions: Record<string, SerializedJingbongAgentSession> = {};
+		const entries: Record<string, SerializedJingbongAgentSessionEntry[]> = {};
 
 		// Serialize sessions
 		for (const [sessionId, session] of this.sessions.entries()) {
@@ -1680,8 +1670,8 @@ export class AgentSessionManager extends EventEmitter {
 	 * Restore Agent Session state from serialized data
 	 */
 	restoreState(
-		serializedSessions: Record<string, SerializedCyrusAgentSession>,
-		serializedEntries: Record<string, SerializedCyrusAgentSessionEntry[]>,
+		serializedSessions: Record<string, SerializedJingbongAgentSession>,
+		serializedEntries: Record<string, SerializedJingbongAgentSessionEntry[]>,
 	): void {
 		// Clear existing state
 		this.sessions.clear();
@@ -1689,7 +1679,7 @@ export class AgentSessionManager extends EventEmitter {
 
 		// Restore sessions (migrate old sessions without repositories field)
 		for (const [sessionId, sessionData] of Object.entries(serializedSessions)) {
-			const session: CyrusAgentSession = {
+			const session: JingbongAgentSession = {
 				...sessionData,
 				repositories: sessionData.repositories ?? [],
 			};
@@ -1698,7 +1688,7 @@ export class AgentSessionManager extends EventEmitter {
 
 		// Restore entries
 		for (const [sessionId, entriesData] of Object.entries(serializedEntries)) {
-			const sessionEntries: CyrusAgentSessionEntry[] = entriesData.map(
+			const sessionEntries: JingbongAgentSessionEntry[] = entriesData.map(
 				(entryData) => ({
 					...entryData,
 				}),
@@ -1736,13 +1726,11 @@ export class AgentSessionManager extends EventEmitter {
 
 	private getSessionRunnerType(sessionId: string): RunnerType {
 		const runner = this.sessions.get(sessionId)?.agentRunner;
-		return runner?.constructor.name === "GeminiRunner"
-			? "gemini"
-			: runner?.constructor.name === "CodexRunner"
-				? "codex"
-				: runner?.constructor.name === "OpenCodeRunner"
-					? "opencode"
-					: "claude";
+		return runner?.constructor.name === "CodexRunner"
+			? "codex"
+			: runner?.constructor.name === "OpenCodeRunner"
+				? "opencode"
+				: "claude";
 	}
 
 	/**

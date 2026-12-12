@@ -18,10 +18,9 @@
 	},
 	"keywords": [
 		"linear",
-		"claude",
-		"linear-agent",
-		"cyrus",
-		"anthropic",
+		"github",
+		"coding-agent",
+		"jingbong",
 		"ai",
 		"agent",
 		"monorepo"
@@ -35,8 +34,5 @@
 	"devDependencies": {
 		"@biomejs/biome": "^2.1.3",
 		"@typescript/native-preview": "7.0.0-dev.20260707.2"
-	},
-	"dependencies": {
-		"@linear/sdk": "60.0.0"
 	}
 }

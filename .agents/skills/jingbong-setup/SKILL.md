@@ -1,194 +1,93 @@
 ---
 name: jingbong-setup
-description: Set up Jingbong end-to-end — install prerequisites, configure authentication, create integrations (Linear, GitHub), add repositories, and launch. Run this once to get Jingbong running as a background agent.
+description: Set up Jingbong end-to-end — install prerequisites, configure an agent runner (OpenCode, Claude Code, or Codex), set up a webhook endpoint, create Linear/GitHub integrations, add repositories, and launch.
 ---
 
 # Jingbong Setup
 
-One-command setup for self-hosted Jingbong. This orchestrator walks you through everything needed to run Claude Code as a background agent from Linear and GitHub.
+End-to-end setup for self-hosted **Jingbong**. This orchestrator walks through installing Jingbong, configuring your preferred coding-agent runner (**OpenCode**, **Claude Code**, or **Codex**), exposing a webhook endpoint, connecting Linear and/or GitHub, adding repositories, and starting the background service.
 
 ## CRITICAL Rules
 
-### Never Read or Write ~/.jingbong/.env Directly
+### Never Read or Write Secrets Directly
 
-**FORBIDDEN:** Do NOT use `Read`, `Edit`, or `Write` tools on `~/.jingbong/.env` or any file inside `~/.jingbong/`. This file contains secrets (API keys, tokens, signing secrets). All interaction with this file MUST go through `Bash` commands (`grep`, `printf >> ...`, etc.) which the user can see and approve. Never read its contents into the conversation context.
+**FORBIDDEN:** Do NOT read `~/.jingbong/.env`, `~/.jingbong/github-app.pem`, or full `~/.jingbong/config.json` (which holds OAuth tokens) into conversation context. All checks on secret-bearing files MUST go through shell commands (`grep -c`, `jq` projecting only non-secret fields, `printf >> ...`) that never print secret values to stdout.
 
-### Browser Automation
+### Browser Automation (Optional)
 
-The goal of browser automation in this skill is to **reduce sign-in and setup fatigue** — the agent navigates web UIs, fills forms, and scrapes credentials so the user doesn't have to do it all manually.
+Some steps create OAuth or GitHub apps in a web UI. Use whichever approach works best in your current environment, in order of preference:
 
-**Three modes, in order of preference:**
-
-1. **`claude-in-chrome`** (preferred when available) — if the user is running Claude Code and has the `claude-in-chrome` MCP extension connected, use it. This has the huge advantage of using the user's existing Chrome with all their signed-in sessions (Linear, GitHub). Check availability by seeing if `mcp__claude-in-chrome__*` tools exist.
-2. **`agent-browser` CLI** — a standalone Playwright-based binary invoked via `Bash`. Requires launching a **fresh Chrome profile** with remote debugging enabled (the user will need to sign in to services in that profile). Check with `which agent-browser`.
-3. **Manual guided flow** — the user follows the agent's step-by-step instructions and does the clicks themselves. Always available as Path B in each sub-skill.
-
-**Determining which mode to use:**
-
-1. First, check if `claude-in-chrome` MCP tools are available in the current session. If yes, use those — no setup needed.
-2. If not, check `which agent-browser`. If installed, launch a fresh Chrome profile (see below).
-3. If neither is available, ask the user: install `agent-browser`, or follow manual instructions?
-
-**`agent-browser` setup — fresh Chrome profile:**
-
-`agent-browser` needs a Chrome instance with remote debugging enabled. Launch one with an isolated profile:
-
-```bash
-# Find an open port
-for port in $(seq 9222 9322); do
-  if ! lsof -i :"$port" > /dev/null 2>&1; then
-    echo "Open port found: $port"
-    break
-  fi
-done
-```
-
-```bash
-# Create a fresh profile directory
-mkdir -p ~/.jingbong/chrome-profile
-```
-
-```bash
-# Launch Chrome with remote debugging (runs in background)
-# macOS:
-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
-  --remote-debugging-port=<port> \
-  --user-data-dir="$HOME/.jingbong/chrome-profile" &
-
-# Linux:
-google-chrome --remote-debugging-port=<port> \
-  --user-data-dir="$HOME/.jingbong/chrome-profile" &
-```
-
-```bash
-# Connect agent-browser to it
-agent-browser connect <port>
-```
-
-After connecting, commands work normally:
-
-```bash
-agent-browser navigate "https://example.com"
-agent-browser click "button:text('Submit')"
-agent-browser fill "#input-id" "value"
-agent-browser screenshot
-agent-browser eval "document.title"
-```
-
-**Important:** The user will need to **sign in to Linear and GitHub** in this fresh Chrome profile before the agent can automate app creation. The agent should navigate to each service and pause for the user to sign in before proceeding with automation.
-
-**Cleanup:** After setup is complete, close the Chrome instance:
-
-```bash
-lsof -ti :<port> | xargs kill 2>/dev/null
-```
+1. **Built-in browser tool** — if your current coding agent has a browser automation tool/MCP available, use it (never screenshot or extract secrets from credential pages).
+2. **`agent-browser` CLI** — if installed (`which agent-browser`), you can launch an isolated Chrome instance with `--remote-debugging-port=<port> --user-data-dir="$HOME/.jingbong/chrome-profile"` and connect with `agent-browser connect <port>`. Pause for the user to sign in, and close the browser when done.
+3. **Guided manual steps** — give the user the manifest URL and step-by-step instructions. Always available as a fallback in every sub-skill.
 
 ## How This Works
 
-This skill runs sub-skills in order, skipping any that are already complete. You can re-run `/jingbong-setup` at any time to add integrations or fix configuration.
+Run each sub-skill in order, skipping any step that is already complete. Re-running `/jingbong-setup` later is safe.
 
-### Loading Sub-Skills
+| Step | Sub-skill | File (sibling directory to this skill) |
+|------|-----------|----------------------------------------|
+| 1 | Prerequisites | `jingbong-setup-prerequisites/SKILL.md` |
+| 2 | Runner & Auth | `jingbong-setup-runner/SKILL.md` |
+| 3 | Webhook Endpoint | `jingbong-setup-endpoint/SKILL.md` |
+| 4 | Linear *(if selected)* | `jingbong-setup-linear/SKILL.md` |
+| 5 | GitHub *(if selected)* | `jingbong-setup-github/SKILL.md` |
+| 6 | Repositories | `jingbong-setup-repository/SKILL.md` |
+| 7 | Launch | `jingbong-setup-launch/SKILL.md` |
 
-Each step references a sub-skill file. To execute a sub-skill, **read the SKILL.md file** using the `Read` tool and follow its instructions. The sub-skill files are sibling directories to this skill:
-
-| Step | Sub-skill | File to read |
-|------|-----------|-------------|
-| 1 | setup-prerequisites | `jingbong-setup-prerequisites/SKILL.md` (relative to skills directory) |
-| 2 | setup-claude-auth | `jingbong-setup-claude-auth/SKILL.md` |
-| 3 | setup-endpoint | `jingbong-setup-endpoint/SKILL.md` |
-| 4 | setup-linear | `jingbong-setup-linear/SKILL.md` |
-| 5 | setup-github | `jingbong-setup-github/SKILL.md` |
-| 6 | setup-repository | `jingbong-setup-repository/SKILL.md` |
-| 7 | setup-launch | `jingbong-setup-launch/SKILL.md` |
-
-To find the files, look for them relative to this file's directory (go up one level, then into the sub-skill directory). For example, if this file is at `~/.claude/skills/jingbong-setup/SKILL.md`, the sub-skills are at `~/.claude/skills/jingbong-setup-prerequisites/SKILL.md`, etc.
-
-If a sub-skill file is not found, use `Glob` to search for it: `**/jingbong-setup-prerequisites/SKILL.md`
+Read each sub-skill's `SKILL.md` (relative to this file's parent directory, e.g. `.agents/skills/<sub-skill>/SKILL.md`) and follow its instructions.
 
 ---
 
-## Step 0: Identity & Surface Selection
+## Step 0: Identity & Surfaces
 
-Before anything else, collect preferences from the user. **Use the `AskUserQuestion` tool if available** — ask questions interactively rather than printing them as a text block. You may bundle related questions into a single ask, or ask them one at a time.
+Collect preferences from the user before running sub-skills:
 
-### Question 1: Name & Description
-
-Ask the user (defaults in parentheses):
-
-- **What would you like to name your agent?** — This name appears in Linear and GitHub integrations. (default: `Jingbong`)
-- **Give your agent a short description** — one sentence, shown in integration app listings. (default: `AI coding agent for automated development`)
-
-Store as `AGENT_NAME` and `AGENT_DESCRIPTION` — used when creating Linear and GitHub apps.
-
-### Question 2: Which surfaces?
-
-Ask the user to select one or more:
-
-- **Linear** — issue tracking, recommended for most users
-- **GitHub** — PR comments and issues
-
-At least one is required. Store the selection — it determines which integration sub-skills run (Steps 4-5).
-
-### Question 3: Package manager?
-
-Ask: **npm, pnpm, bun, or yarn?**
-
-Store the answer — used by the prerequisites skill.
+1. **Agent name & description** (used in Linear/GitHub app listings):
+   - Name (default: `Jingbong`) → `AGENT_NAME`
+   - Short description (default: `Self-hosted AI coding agent`) → `AGENT_DESCRIPTION`
+2. **Surfaces** (select one or both):
+   - **Linear** — `@jingbong` comment threads and reactions on issues
+   - **GitHub** — GitHub App bot for PR comments/reviews and writable `build` sessions (commits/PRs)
+3. **Default runner**:
+   - **OpenCode** (`opencode`)
+   - **Claude Code** (`claude`)
+   - **Codex** (`codex`)
 
 ---
 
 ## Step 1: Prerequisites
 
-**Read** the `jingbong-setup-prerequisites/SKILL.md` sub-skill and follow its instructions.
+Read and follow `jingbong-setup-prerequisites/SKILL.md`.
 
-Pass the user's package manager preference from Step 0.
+## Step 2: Runner & Auth
 
----
-
-## Step 2: Claude Auth
-
-**Read** the `jingbong-setup-claude-auth/SKILL.md` sub-skill and follow its instructions.
-
----
+Read and follow `jingbong-setup-runner/SKILL.md`, passing the chosen default runner from Step 0.
 
 ## Step 3: Webhook Endpoint
 
-**Read** the `jingbong-setup-endpoint/SKILL.md` sub-skill and follow its instructions.
-
----
+Read and follow `jingbong-setup-endpoint/SKILL.md`.
 
 ## Step 4: Linear (if selected)
 
-**Only if the user selected Linear in Step 0.**
-
-**Read** the `jingbong-setup-linear/SKILL.md` sub-skill and follow its instructions.
-
----
+Only if the user selected Linear in Step 0: read and follow `jingbong-setup-linear/SKILL.md`.
 
 ## Step 5: GitHub (if selected)
 
-**Only if the user selected GitHub in Step 0.**
-
-**Read** the `jingbong-setup-github/SKILL.md` sub-skill and follow its instructions.
-
----
+Only if the user selected GitHub in Step 0 (or plans to use writable `build` sessions that open PRs): read and follow `jingbong-setup-github/SKILL.md`.
 
 ## Step 6: Add Repositories
 
-**Read** the `jingbong-setup-repository/SKILL.md` sub-skill and follow its instructions.
-
----
+Read and follow `jingbong-setup-repository/SKILL.md`.
 
 ## Step 7: Launch
 
-**Read** the `jingbong-setup-launch/SKILL.md` sub-skill and follow its instructions.
+Read and follow `jingbong-setup-launch/SKILL.md`.
 
 ---
 
 ## Design Principles
 
-1. **Skip-if-done** — Every sub-skill checks existing state first. Re-running `/setup` is safe.
-2. **Secrets never enter chat** — Credentials are either scraped via agent-browser or written via clipboard-to-env shell commands the user runs in their terminal.
-3. **Agent writes non-secret config** — Values like `JINGBONG_SERVER_PORT` and `LINEAR_DIRECT_WEBHOOKS` are written directly by the agent.
-4. **Browser automation when available** — Uses `agent-browser` for Linear app creation; falls back to guided manual steps if not installed.
-5. **Package manager aware** — The user's choice is used consistently throughout.
+1. **Skip-if-done** — Every sub-skill checks existing configuration first so re-running is safe.
+2. **Secrets never enter chat** — Credentials are entered by the user via clipboard-to-env commands, `read -s`, or an external editor.
+3. **Runner-agnostic** — Works with OpenCode, Claude Code, or Codex, and does not assume a specific host agent CLI.

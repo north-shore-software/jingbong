@@ -114,7 +114,7 @@ describe("AgentSessionManager pending-work activities", () => {
 		postActivitySpy = mockActivitySink.postActivity as ReturnType<typeof vi.fn>;
 
 		manager = new AgentSessionManager();
-		manager.createCyrusAgentSession(
+		manager.createJingbongAgentSession(
 			sessionId,
 			issueId,
 			{

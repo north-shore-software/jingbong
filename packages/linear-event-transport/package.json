@@ -1,6 +1,6 @@
 {
 	"name": "jingbong-linear-event-transport",
-	"version": "0.2.74",
+	"version": "1.0.1",
 	"description": "Linear event transport for receiving and verifying Linear webhooks",
 	"repository": {
 		"type": "git",

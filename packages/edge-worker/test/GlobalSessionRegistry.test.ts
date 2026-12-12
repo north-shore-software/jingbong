@@ -2,7 +2,10 @@
  * Unit tests for GlobalSessionRegistry
  */
 
-import type { CyrusAgentSession, CyrusAgentSessionEntry } from "@cyrus/core";
+import type {
+	JingbongAgentSession,
+	JingbongAgentSessionEntry,
+} from "@cyrus/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GlobalSessionRegistry } from "../src/GlobalSessionRegistry.js";
 
@@ -12,8 +15,8 @@ describe("GlobalSessionRegistry", () => {
 	// Helper to create a mock session
 	const createMockSession = (
 		sessionId: string,
-		overrides?: Partial<CyrusAgentSession>,
-	): CyrusAgentSession => ({
+		overrides?: Partial<JingbongAgentSession>,
+	): JingbongAgentSession => ({
 		id: sessionId,
 		externalSessionId: sessionId,
 		type: "comment-thread" as const,
@@ -45,7 +48,7 @@ describe("GlobalSessionRegistry", () => {
 	const createMockEntry = (
 		type: "user" | "assistant" | "system" | "result",
 		content: string,
-	): CyrusAgentSessionEntry => ({
+	): JingbongAgentSessionEntry => ({
 		type,
 		content,
 		metadata: {

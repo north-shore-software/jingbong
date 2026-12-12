@@ -43,7 +43,7 @@ describe("AgentSessionManager - Codex tool activity mapping", () => {
 		mapper = new CodexEventMapper(ctx);
 		mapper.reset();
 
-		manager.createCyrusAgentSession(
+		manager.createJingbongAgentSession(
 			sessionId,
 			issueId,
 			{

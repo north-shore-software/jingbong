@@ -481,13 +481,13 @@ export interface AgentRunnerConfig {
 	/** MCP server configurations (inline) */
 	mcpConfig?: Record<string, McpServerConfig>;
 	/**
-	 * Whether Claude should use only MCP servers explicitly supplied by Cyrus.
+	 * Whether Claude should use only MCP servers explicitly supplied by Jingbong.
 	 * Defaults to true for Claude sessions.
 	 */
 	strictMcpConfig?: boolean;
-	/** Global OpenCode runtime config overrides from Cyrus config */
+	/** Global OpenCode runtime config overrides from Jingbong config */
 	opencodeGlobalConfig?: JsonObject;
-	/** Repository OpenCode runtime config overrides from Cyrus config */
+	/** Repository OpenCode runtime config overrides from Jingbong config */
 	opencodeRepositoryConfig?: JsonObject;
 	/** OpenCode CLI config/state/cache scope. Defaults to inheriting parent env. */
 	opencodeStateScope?: OpenCodeStateScope;
@@ -501,7 +501,7 @@ export interface AgentRunnerConfig {
 	maxTurns?: number;
 	/** Built-in tools available in model context (empty array disables all tools) */
 	tools?: string[];
-	/** Cyrus home directory (required) */
+	/** Jingbong home directory (required) */
 	jingbongHome: string;
 	/**
 	 * Additional environment variables for the agent child process, merged on

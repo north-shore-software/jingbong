@@ -4,8 +4,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import type {
-	CyrusAgentSession,
 	Issue,
+	JingbongAgentSession,
 	RepositoryConfig,
 	SessionCheckout,
 } from "jingbong-core";
@@ -48,7 +48,7 @@ const run = promisify(execFile);
 /** What comment mode needs from the EdgeWorker beyond CommentModeHost. */
 export interface CommentModeSessions {
 	getTracker(workspaceId: string): unknown;
-	getSession(sessionId: string): CyrusAgentSession | undefined;
+	getSession(sessionId: string): JingbongAgentSession | undefined;
 	/** Persisted mapping from comment thread rootCommentId to sessionId. */
 	getSessionForThread(rootCommentId: string): string | undefined;
 	/** True while the session waits for an answer to its own question. */
@@ -1050,7 +1050,6 @@ export class CommentModeHandler {
 		const runnerSessionId =
 			session?.opencodeSessionId ||
 			session?.claudeSessionId ||
-			session?.geminiSessionId ||
 			session?.codexSessionId ||
 			sessionId;
 		const existingCwd = cwd && existsSync(cwd) ? cwd : undefined;

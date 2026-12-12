@@ -1,7 +1,7 @@
 {
 	"name": "jingbong-opencode-runner",
-	"version": "0.2.74",
-	"description": "OpenCode CLI process wrapper for Cyrus",
+	"version": "1.0.1",
+	"description": "OpenCode CLI process wrapper for Jingbong",
 	"repository": {
 		"type": "git",
 		"url": "git+https://github.com/north-shore-software/jingbong.git",
@@ -21,8 +21,7 @@
 		"typecheck": "tsgo --noEmit"
 	},
 	"dependencies": {
-		"jingbong-core": "workspace:*",
-		"jingbong-simple-agent-runner": "workspace:*"
+		"jingbong-core": "workspace:*"
 	},
 	"devDependencies": {
 		"@types/node": "^20.0.0",

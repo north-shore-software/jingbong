@@ -1,6 +1,6 @@
 import type {
-	CyrusAgentSession,
 	EdgeWorkerConfig,
+	JingbongAgentSession,
 	RepositoryConfig,
 	RunnerType,
 } from "jingbong-core";
@@ -26,7 +26,7 @@ function makeRepo(overrides: Partial<RepositoryConfig> = {}): RepositoryConfig {
 	};
 }
 
-function makeSession(mode: "readonly" | "writable"): CyrusAgentSession {
+function makeSession(mode: "readonly" | "writable"): JingbongAgentSession {
 	return {
 		id: "session-1",
 		type: "commentThread" as any,

@@ -24,7 +24,6 @@ import type {
 	AgentSessionCreatedWebhook,
 	BaseBranchResolution,
 	ContentUpdateMessage,
-	CyrusAgentSession,
 	EdgeWorkerConfig,
 	GuidanceRule,
 	IAgentRunner,
@@ -35,6 +34,7 @@ import type {
 	IssueMinimal,
 	IssueStateChangeMessage,
 	IssueUpdateWebhook,
+	JingbongAgentSession,
 	OpenedPullRequest,
 	RepositoryConfig,
 	RunnerType,
@@ -66,7 +66,6 @@ import {
 	resolvePath,
 	WebhookIpValidator,
 } from "jingbong-core";
-import { GeminiRunner } from "jingbong-gemini-runner";
 import {
 	extractCommentAuthor,
 	extractCommentBody,
@@ -97,8 +96,8 @@ import {
 	type LinearOAuthConfig,
 } from "jingbong-linear-event-transport";
 import {
-	type CyrusToolsOptions,
-	createCyrusToolsServer,
+	createJingbongToolsServer,
+	type JingbongToolsOptions,
 } from "jingbong-mcp-tools";
 import { OpenCodeRunner } from "jingbong-opencode-runner";
 import { ActivityPoster } from "./ActivityPoster.js";
@@ -143,7 +142,6 @@ import {
 	type CommentThreadOutputShaping,
 } from "./sinks/CommentThreadActivitySink.js";
 import type { IActivitySink } from "./sinks/IActivitySink.js";
-import { LinearActivitySink } from "./sinks/LinearActivitySink.js";
 import { NoopActivitySink } from "./sinks/NoopActivitySink.js";
 import {
 	type SessionMode,
@@ -173,7 +171,7 @@ export declare interface EdgeWorker {
 	): boolean;
 }
 
-type CyrusToolsMcpContext = {
+type JingbongToolsMcpContext = {
 	contextId?: string;
 };
 
@@ -230,11 +228,11 @@ export class EdgeWorker extends EventEmitter {
 	private activityPoster: ActivityPoster;
 	private configManager: ConfigManager;
 	private promptBuilder: PromptBuilder;
-	private readonly cyrusToolsMcpEndpoint = "/mcp/jingbong-tools";
-	private cyrusToolsMcpRegistered = false;
-	private cyrusToolsMcpRequestContext =
-		new AsyncLocalStorage<CyrusToolsMcpContext>();
-	private cyrusToolsMcpSessions = new Sessions<any>();
+	private readonly jingbongToolsMcpEndpoint = "/mcp/jingbong-tools";
+	private jingbongToolsMcpRegistered = false;
+	private jingbongToolsMcpRequestContext =
+		new AsyncLocalStorage<JingbongToolsMcpContext>();
+	private jingbongToolsMcpSessions = new Sessions<any>();
 	/** Validates webhook source IPs against known provider allowlists */
 	private webhookIpValidator: WebhookIpValidator;
 	/** Egress proxy for sandbox network traffic filtering and header injection */
@@ -486,12 +484,9 @@ export class EdgeWorker extends EventEmitter {
 			}
 		}
 
-		// Create activity sinks per workspace (one per workspace, mirrors issueTrackers)
-		for (const [workspaceId, issueTracker] of this.issueTrackers) {
-			this.activitySinks.set(
-				workspaceId,
-				new LinearActivitySink(issueTracker, workspaceId),
-			);
+		// Create default activity sinks per workspace (comment/PR sessions override per session)
+		for (const [workspaceId] of this.issueTrackers) {
+			this.activitySinks.set(workspaceId, new NoopActivitySink(workspaceId));
 		}
 
 		// Initialize user access control with global and per-repository configs
@@ -533,19 +528,15 @@ export class EdgeWorker extends EventEmitter {
 							getClient?: () => import("@linear/sdk").LinearClient;
 					  })
 					| undefined,
-			getCyrusToolsMcpUrl: () => this.getCyrusToolsMcpUrl(),
-			createCyrusToolsOptions: (parentSessionId) =>
-				this.createCyrusToolsOptions(parentSessionId),
+			getJingbongToolsMcpUrl: () => this.getJingbongToolsMcpUrl(),
+			createJingbongToolsOptions: (parentSessionId) =>
+				this.createJingbongToolsOptions(parentSessionId),
 		});
 		this.runnerConfigBuilder = new RunnerConfigBuilder(
 			this.mcpConfigService,
 			this.runnerSelectionService,
 		);
-		this.activityPoster = new ActivityPoster(
-			this.issueTrackers,
-			this.repositories,
-			this.logger,
-		);
+		this.activityPoster = new ActivityPoster(this.issueTrackers, this.logger);
 		this.configManager = new ConfigManager(
 			this.config,
 			this.logger,
@@ -719,7 +710,7 @@ export class EdgeWorker extends EventEmitter {
 		this.registerGitHubEventTransport();
 
 		// 3. Register MCP endpoint for jingbong-tools on the same Fastify server/port
-		await this.registerCyrusToolsMcpEndpoint();
+		await this.registerJingbongToolsMcpEndpoint();
 		// 4. Register /status endpoint for process activity monitoring
 		this.registerStatusEndpoint();
 
@@ -752,7 +743,7 @@ export class EdgeWorker extends EventEmitter {
 
 		fastify.get("/version", async (_request, reply) => {
 			return reply.status(200).send({
-				cyrus_cli_version: this.config.version ?? null,
+				jingbong_version: this.config.version ?? null,
 			});
 		});
 
@@ -1114,7 +1105,7 @@ export class EdgeWorker extends EventEmitter {
 				? agentSessionManager.getSession(existingSessionId)
 				: undefined;
 
-			let session: CyrusAgentSession;
+			let session: JingbongAgentSession;
 			let sessionRepos: RepositoryConfig[];
 			let sessionMode: SessionMode;
 			let resumeSessionId: string | undefined;
@@ -1171,7 +1162,6 @@ export class EdgeWorker extends EventEmitter {
 				resumeSessionId =
 					existingSession.opencodeSessionId ||
 					existingSession.claudeSessionId ||
-					existingSession.geminiSessionId ||
 					existingSession.codexSessionId;
 			} else {
 				isFollowUp = false;
@@ -1228,7 +1218,7 @@ export class EdgeWorker extends EventEmitter {
 					branchName: branchRef,
 				};
 
-				session = agentSessionManager.createCyrusAgentSession(
+				session = agentSessionManager.createJingbongAgentSession(
 					githubSessionId,
 					sessionKey,
 					issueMinimal,
@@ -1817,8 +1807,8 @@ ${modeInstructions.join("\n")}`;
 		// Clear event transport (no explicit cleanup needed, routes are removed when server stops)
 		this.linearEventTransport = null;
 		this.mcpConfigService.clearAllContexts();
-		this.cyrusToolsMcpSessions.removeAllListeners();
-		this.cyrusToolsMcpRegistered = false;
+		this.jingbongToolsMcpSessions.removeAllListeners();
+		this.jingbongToolsMcpRegistered = false;
 
 		// Stop egress proxy
 		if (this.egressProxy) {
@@ -1957,7 +1947,7 @@ ${modeInstructions.join("\n")}`;
 		try {
 			if (process.platform === "darwin") {
 				execSync(
-					'security find-certificate -c "Cyrus Egress Proxy CA" /Library/Keychains/System.keychain',
+					'security find-certificate -c "Jingbong Egress Proxy CA" /Library/Keychains/System.keychain',
 					{ stdio: "ignore" },
 				);
 				return true;
@@ -2122,10 +2112,7 @@ ${modeInstructions.join("\n")}`;
 					this.buildOAuthConfig(workspaceId),
 				);
 				this.issueTrackers.set(workspaceId, newIssueTracker);
-				this.activitySinks.set(
-					workspaceId,
-					new LinearActivitySink(newIssueTracker, workspaceId),
-				);
+				this.activitySinks.set(workspaceId, new NoopActivitySink(workspaceId));
 				this.logger.info(
 					`🔑 Created issue tracker for new workspace ${workspaceId}`,
 				);
@@ -2886,7 +2873,7 @@ ${modeInstructions.join("\n")}`;
 
 	/** Record opened/tracked PRs on the session and persist `owner/repo#prNumber -> sessionId`. */
 	private recordOpenedPrs(
-		session: CyrusAgentSession,
+		session: JingbongAgentSession,
 		openedPrs: Record<string, OpenedPullRequest>,
 	): void {
 		const entries = Object.entries(openedPrs);
@@ -3021,7 +3008,7 @@ ${modeInstructions.join("\n")}`;
 		});
 		log.info(`Starting ${mode} comment session`);
 
-		let sessionRef: CyrusAgentSession | undefined;
+		let sessionRef: JingbongAgentSession | undefined;
 		const wrappedShaping: CommentThreadOutputShaping | undefined = outputShaping
 			? {
 					...outputShaping,
@@ -3098,7 +3085,7 @@ ${modeInstructions.join("\n")}`;
 				repo.baseBranch,
 		}));
 
-		const session = this.agentSessionManager.createCyrusAgentSession(
+		const session = this.agentSessionManager.createJingbongAgentSession(
 			sessionId,
 			fullIssue.id,
 			issueMinimal,
@@ -3198,31 +3185,14 @@ ${modeInstructions.join("\n")}`;
 						linearWorkspaceId: workspaceId,
 					});
 
-			let systemPromptVersion: string | undefined;
-			let promptType:
-				| "debugger"
-				| "builder"
-				| "scoper"
-				| "orchestrator"
-				| undefined;
-
-			if (isLabelBasedPromptRequested) {
-				const systemPromptResult = await this.determineSystemPromptFromLabels(
-					labels,
-					primaryRepo,
-				);
-				systemPromptVersion = systemPromptResult?.version;
-				promptType = systemPromptResult?.type;
-			}
-
 			const allowedTools = this.buildAllowedTools(
 				repositories,
-				promptType,
+				undefined,
 				mode,
 			);
 			const disallowedTools = this.buildDisallowedTools(
 				repositories,
-				promptType,
+				undefined,
 				mode,
 			);
 
@@ -3255,14 +3225,6 @@ ${modeInstructions.join("\n")}`;
 				primaryRepo.id,
 			);
 
-			if (
-				systemPromptVersion &&
-				"updatePromptVersions" in runner &&
-				typeof runner.updatePromptVersions === "function"
-			) {
-				runner.updatePromptVersions({ systemPromptVersion });
-			}
-
 			const isBuildPublish =
 				writableProfile === "build" && checkout.mode === "writable";
 			if (isBuildPublish && checkout.mode === "writable" && commentSink) {
@@ -3287,7 +3249,6 @@ ${modeInstructions.join("\n")}`;
 					const runnerSessionId =
 						session.opencodeSessionId ||
 						session.claudeSessionId ||
-						session.geminiSessionId ||
 						session.codexSessionId;
 					if (!runnerSessionId) {
 						break;
@@ -3381,7 +3342,6 @@ ${modeInstructions.join("\n")}`;
 					const runnerSessionId =
 						session.opencodeSessionId ||
 						session.claudeSessionId ||
-						session.geminiSessionId ||
 						session.codexSessionId;
 					if (!runnerSessionId) {
 						break;
@@ -3774,8 +3734,6 @@ ${modeInstructions.join("\n")}`;
 		switch (runnerType) {
 			case "claude":
 				return new ClaudeRunner(config, this.isWarmSessionsEnabled());
-			case "gemini":
-				return new GeminiRunner(config);
 			case "codex":
 				return new CodexRunner({
 					...config,
@@ -3796,25 +3754,6 @@ ${modeInstructions.join("\n")}`;
 			default:
 				throw new Error(`Unknown runner type: ${runnerType satisfies never}`);
 		}
-	}
-
-	/**
-	 * Determine system prompt based on issue labels and repository configuration
-	 */
-	private async determineSystemPromptFromLabels(
-		labels: string[],
-		repository: RepositoryConfig,
-	): Promise<
-		| {
-				prompt: string;
-				version?: string;
-				type?: "debugger" | "builder" | "scoper" | "orchestrator";
-		  }
-		| undefined
-	> {
-		return this.promptBuilder.determineSystemPromptFromLabels(labels, [
-			repository,
-		]);
 	}
 
 	/**
@@ -3960,8 +3899,8 @@ ${modeInstructions.join("\n")}`;
 		return this.attachmentService.generateNewAttachmentManifest(result);
 	}
 
-	private async registerCyrusToolsMcpEndpoint(): Promise<void> {
-		if (this.cyrusToolsMcpRegistered) {
+	private async registerJingbongToolsMcpEndpoint(): Promise<void> {
+		if (this.jingbongToolsMcpRegistered) {
 			return;
 		}
 
@@ -3985,7 +3924,7 @@ ${modeInstructions.join("\n")}`;
 						: "";
 			const requestPath = rawUrl.split("?")[0];
 
-			if (requestPath !== this.cyrusToolsMcpEndpoint) {
+			if (requestPath !== this.jingbongToolsMcpEndpoint) {
 				done();
 				return;
 			}
@@ -4007,34 +3946,34 @@ ${modeInstructions.join("\n")}`;
 				? rawContextHeader[0]
 				: rawContextHeader;
 
-			this.cyrusToolsMcpRequestContext.run({ contextId }, () => {
+			this.jingbongToolsMcpRequestContext.run({ contextId }, () => {
 				done();
 			});
 		});
 
-		this.cyrusToolsMcpSessions.on("connected", (sessionId) => {
+		this.jingbongToolsMcpSessions.on("connected", (sessionId) => {
 			console.log(
 				`[EdgeWorker] jingbong-tools MCP session connected: ${sessionId}`,
 			);
 		});
 
-		this.cyrusToolsMcpSessions.on("terminated", (sessionId) => {
+		this.jingbongToolsMcpSessions.on("terminated", (sessionId) => {
 			console.log(
 				`[EdgeWorker] jingbong-tools MCP session terminated: ${sessionId}`,
 			);
 		});
 
-		this.cyrusToolsMcpSessions.on("error", (error) => {
+		this.jingbongToolsMcpSessions.on("error", (error) => {
 			console.error("[EdgeWorker] jingbong-tools MCP session error:", error);
 		});
 
 		await fastify.register(streamableHttp, {
 			stateful: true,
-			mcpEndpoint: this.cyrusToolsMcpEndpoint,
-			sessions: this.cyrusToolsMcpSessions,
+			mcpEndpoint: this.jingbongToolsMcpEndpoint,
+			sessions: this.jingbongToolsMcpSessions,
 			createServer: async () => {
 				const contextId =
-					this.cyrusToolsMcpRequestContext.getStore()?.contextId;
+					this.jingbongToolsMcpRequestContext.getStore()?.contextId;
 				if (!contextId) {
 					throw new Error(
 						"Missing x-jingbong-mcp-context-id header for jingbong-tools MCP request",
@@ -4050,9 +3989,9 @@ ${modeInstructions.join("\n")}`;
 
 				const sdkServer =
 					context.prebuiltServer ||
-					createCyrusToolsServer(
+					createJingbongToolsServer(
 						context.linearClient,
-						this.createCyrusToolsOptions(context.parentSessionId),
+						this.createJingbongToolsOptions(context.parentSessionId),
 					);
 				this.mcpConfigService.clearPrebuiltServer(contextId);
 
@@ -4060,168 +3999,21 @@ ${modeInstructions.join("\n")}`;
 			},
 		});
 
-		this.cyrusToolsMcpRegistered = true;
+		this.jingbongToolsMcpRegistered = true;
 		console.log(
-			`✅ Cyrus tools MCP endpoint registered at ${this.cyrusToolsMcpEndpoint}`,
+			`✅ Jingbong tools MCP endpoint registered at ${this.jingbongToolsMcpEndpoint}`,
 		);
 	}
 
-	private createCyrusToolsOptions(parentSessionId?: string): CyrusToolsOptions {
-		const options: CyrusToolsOptions = {
+	private createJingbongToolsOptions(
+		parentSessionId?: string,
+	): JingbongToolsOptions {
+		return {
 			parentSessionId,
-			onSessionCreated: (childSessionId: string, parentId: string) => {
-				this.handleChildSessionMapping(childSessionId, parentId);
-			},
-			onFeedbackDelivery: async (childSessionId: string, message: string) => {
-				return this.handleFeedbackDeliveryToChildSession(
-					childSessionId,
-					message,
-				);
-			},
 		};
-		return options;
 	}
 
-	private handleChildSessionMapping(
-		childSessionId: string,
-		parentSessionId: string,
-	): void {
-		console.log(
-			`[EdgeWorker] Agent session created: ${childSessionId}, mapping to parent ${parentSessionId}`,
-		);
-		this.globalSessionRegistry.setParentSession(
-			childSessionId,
-			parentSessionId,
-		);
-		console.log(
-			`[EdgeWorker] Parent-child mapping registered in GlobalSessionRegistry`,
-		);
-	}
-
-	private async handleFeedbackDeliveryToChildSession(
-		childSessionId: string,
-		message: string,
-	): Promise<boolean> {
-		console.log(
-			`[EdgeWorker] Processing feedback delivery to child session ${childSessionId}`,
-		);
-
-		// Find the parent session ID for context
-		const parentSessionId =
-			this.globalSessionRegistry.getParentSessionId(childSessionId);
-
-		// Find the repository containing the child session
-		const childRepoId = this.sessionRepositories.get(childSessionId);
-		const childRepo = childRepoId
-			? this.repositories.get(childRepoId)
-			: undefined;
-
-		if (
-			!childRepo ||
-			!this.agentSessionManager.hasAgentRunner(childSessionId)
-		) {
-			console.error(
-				`[EdgeWorker] Child session ${childSessionId} not found in any repository`,
-			);
-			return false;
-		}
-
-		// Get the child session
-		const childSession = this.agentSessionManager.getSession(childSessionId);
-		if (!childSession) {
-			console.error(`[EdgeWorker] Child session ${childSessionId} not found`);
-			return false;
-		}
-
-		console.log(
-			`[EdgeWorker] Found child session - Issue: ${childSession.issueId}`,
-		);
-
-		// Get parent session info for better context in the thought
-		let parentIssueId: string | undefined;
-		if (parentSessionId) {
-			const parentSession =
-				this.agentSessionManager.getSession(parentSessionId);
-			if (parentSession) {
-				parentIssueId =
-					parentSession.issue?.identifier || parentSession.issueId;
-			}
-		}
-
-		// Extract workspace ID once for all operations
-		const childWorkspaceId = requireLinearWorkspaceId(childRepo);
-
-		// Post thought to Linear showing feedback receipt
-		const issueTracker = this.issueTrackers.get(childWorkspaceId);
-		if (issueTracker) {
-			const feedbackThought = parentIssueId
-				? `Received feedback from orchestrator (${parentIssueId}):\n\n---\n\n${message}\n\n---`
-				: `Received feedback from orchestrator:\n\n---\n\n${message}\n\n---`;
-
-			try {
-				const result = await issueTracker.createAgentActivity({
-					agentSessionId: childSessionId,
-					content: {
-						type: "thought",
-						body: feedbackThought,
-					},
-				});
-
-				if (result.success) {
-					console.log(
-						`[EdgeWorker] Posted feedback receipt thought for child session ${childSessionId}`,
-					);
-				} else {
-					console.error(
-						`[EdgeWorker] Failed to post feedback receipt thought:`,
-						result,
-					);
-				}
-			} catch (error) {
-				console.error(
-					`[EdgeWorker] Error posting feedback receipt thought:`,
-					error,
-				);
-			}
-		}
-
-		const feedbackPrompt = `## Received feedback from orchestrator\n\n---\n\n${message}\n\n---`;
-
-		console.log(
-			`[EdgeWorker] Handling feedback delivery to child session ${childSessionId}`,
-		);
-
-		this.handlePromptWithStreamingCheck(
-			childSession,
-			childRepo,
-			childSessionId,
-			this.agentSessionManager,
-			feedbackPrompt,
-			"",
-			false,
-			[],
-			"give feedback to child",
-			childWorkspaceId,
-		)
-			.then(() => {
-				console.log(
-					`[EdgeWorker] Child session ${childSessionId} completed processing feedback`,
-				);
-			})
-			.catch((error) => {
-				console.error(
-					`[EdgeWorker] Failed to process feedback in child session:`,
-					error,
-				);
-			});
-
-		console.log(
-			`[EdgeWorker] Feedback delivered successfully to child session ${childSessionId}`,
-		);
-		return true;
-	}
-
-	private getCyrusToolsMcpUrl(): string {
+	private getJingbongToolsMcpUrl(): string {
 		const server = this.sharedApplicationServer as {
 			getPort?: () => number;
 		};
@@ -4229,7 +4021,7 @@ ${modeInstructions.join("\n")}`;
 			typeof server.getPort === "function"
 				? server.getPort()
 				: this.config.serverPort || this.config.webhookPort || 3456;
-		return `http://127.0.0.1:${port}${this.cyrusToolsMcpEndpoint}`;
+		return `http://127.0.0.1:${port}${this.jingbongToolsMcpEndpoint}`;
 	}
 
 	/**
@@ -4245,7 +4037,7 @@ ${modeInstructions.join("\n")}`;
 	 */
 	private async buildSessionPrompt(
 		isNewSession: boolean,
-		session: CyrusAgentSession,
+		session: JingbongAgentSession,
 		fullIssue: Issue,
 		repository: RepositoryConfig,
 		promptBody: string,
@@ -4338,40 +4130,16 @@ ${modeInstructions.join("\n")}`;
 		const components: PromptComponent[] = [];
 		const parts: string[] = [];
 
-		// 1. Determine system prompt from labels
-		// Only for delegation (not mentions) or when /label-based-prompt is requested
+		// 1. Build fallback shared system prompt
 		const repositories = input.repositories ?? [input.repository];
-		let labelBasedSystemPrompt: string | undefined;
-		if (!input.isMentionTriggered || input.isLabelBasedPromptRequested) {
-			const result = await this.promptBuilder.determineSystemPromptFromLabels(
-				input.labels || [],
-				repositories,
-			);
-			labelBasedSystemPrompt = result?.prompt;
-		}
+		const sharedInstructions = await this.loadSharedInstructions();
+		let systemPrompt = sharedInstructions;
 
-		// 2. Determine system prompt based on prompt type
-		// Label-based: Use only the label-based system prompt
-		// Fallback: Use scenarios system prompt (shared instructions)
-		let systemPrompt: string;
-		if (labelBasedSystemPrompt) {
-			// Use label-based system prompt as-is (no shared instructions)
-			systemPrompt = labelBasedSystemPrompt;
-		} else {
-			// Use scenarios system prompt for fallback cases
-			const sharedInstructions = await this.loadSharedInstructions();
-			systemPrompt = sharedInstructions;
-		}
-
-		// 3. Append agent context — dynamic values for prompts to reference
+		// 2. Append agent context — dynamic values for prompts to reference
 		systemPrompt += this.buildAgentContextBlock();
 
-		// 5. Build issue context using appropriate builder
-		// Use label-based prompt ONLY if we have a label-based system prompt
-		const promptType = this.determinePromptType(
-			input,
-			!!labelBasedSystemPrompt,
-		);
+		// 3. Build issue context
+		const promptType = this.determinePromptType(input, false);
 		// Build workspace repo paths map for prompt context.
 		// For multi-repo sessions, workspace.repoPaths maps each repo ID to its worktree.
 		// For single-repo sessions, use workspace.path as the worktree for the primary repo.
@@ -4545,18 +4313,6 @@ ${input.userComment}
 				guidance,
 			);
 		}
-		if (
-			promptType === "label-based" ||
-			promptType === "label-based-prompt-command"
-		) {
-			return this.promptBuilder.buildLabelBasedPrompt(
-				issue,
-				repositories,
-				attachmentManifest,
-				guidance,
-				resolvedBaseBranches,
-			);
-		}
 		// Fallback to standard issue context
 		return this.promptBuilder.buildIssueContextPrompt(
 			issue,
@@ -4580,7 +4336,7 @@ ${input.userComment}
 	 * @returns Object containing the runner config and runner type to use
 	 */
 	private async buildAgentRunnerConfig(
-		session: CyrusAgentSession,
+		session: JingbongAgentSession,
 		repository: RepositoryConfig,
 		sessionId: string,
 		systemPrompt: string | undefined,
@@ -5171,7 +4927,7 @@ ${input.userComment}
 	 * @returns true if message was added to stream, false if session was resumed
 	 */
 	private async handlePromptWithStreamingCheck(
-		session: CyrusAgentSession,
+		session: JingbongAgentSession,
 		repository: RepositoryConfig,
 		sessionId: string,
 		agentSessionManager: AgentSessionManager,
@@ -5252,7 +5008,7 @@ ${input.userComment}
 	 * @param isNewSession Whether this is a new session
 	 */
 	async resumeAgentSession(
-		session: CyrusAgentSession,
+		session: JingbongAgentSession,
 		repository: RepositoryConfig,
 		sessionId: string,
 		agentSessionManager: AgentSessionManager,
@@ -5324,40 +5080,31 @@ ${input.userComment}
 
 		// Determine which runner to use based on existing session IDs
 		const hasClaudeSession = !isNewSession && Boolean(session.claudeSessionId);
-		const hasGeminiSession = !isNewSession && Boolean(session.geminiSessionId);
 		const hasCodexSession = !isNewSession && Boolean(session.codexSessionId);
 		const hasOpenCodeSession =
 			!isNewSession && Boolean(session.opencodeSessionId);
 		const needsNewSession =
 			isNewSession ||
-			(!hasClaudeSession &&
-				!hasGeminiSession &&
-				!hasCodexSession &&
-				!hasOpenCodeSession);
+			(!hasClaudeSession && !hasCodexSession && !hasOpenCodeSession);
 
-		// Fetch system prompt based on labels
+		// Build allowed and disallowed tools lists
 		const sessionMode = session.checkout?.mode;
 		const sessionRepos = (session.repositories ?? [])
 			.map((ctx) => this.repositories.get(ctx.repositoryId))
 			.filter((r): r is RepositoryConfig => Boolean(r));
 		const reposForTools = sessionRepos.length > 0 ? sessionRepos : [repository];
 
-		const systemPromptResult = await this.determineSystemPromptFromLabels(
-			labels,
-			repository,
-		);
-		const systemPrompt = systemPromptResult?.prompt;
-		const promptType = systemPromptResult?.type;
+		const systemPrompt = undefined;
 
 		// Build allowed and disallowed tools lists
 		const allowedTools = this.buildAllowedTools(
 			reposForTools,
-			promptType,
+			undefined,
 			sessionMode,
 		);
 		const disallowedTools = this.buildDisallowedTools(
 			reposForTools,
-			promptType,
+			undefined,
 			sessionMode,
 		);
 
@@ -5383,11 +5130,9 @@ ${input.userComment}
 			? undefined
 			: session.claudeSessionId
 				? session.claudeSessionId
-				: session.geminiSessionId
-					? session.geminiSessionId
-					: session.codexSessionId
-						? session.codexSessionId
-						: session.opencodeSessionId;
+				: session.codexSessionId
+					? session.codexSessionId
+					: session.opencodeSessionId;
 
 		console.log(
 			`[resumeAgentSession] needsNewSession=${needsNewSession}, resumeSessionId=${resumeSessionId ?? "none"}`,

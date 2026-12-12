@@ -4,7 +4,7 @@ import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
  * Streaming prompt controller that implements AsyncIterable<SDKUserMessage>
  *
  * Provides a queue-based async iterator for streaming user messages to agent runners.
- * Used by both ClaudeRunner and GeminiRunner for streaming input support.
+ * Used by ClaudeRunner for streaming input support.
  */
 export class StreamingPrompt {
 	private messageQueue: SDKUserMessage[] = [];

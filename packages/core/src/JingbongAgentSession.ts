@@ -107,7 +107,7 @@ export interface RepositoryContext {
 	baseBranchName?: string;
 }
 
-export interface CyrusAgentSession {
+export interface JingbongAgentSession {
 	/** Unique session identifier (was linearAgentActivitySessionId in v2.0) */
 	id: string;
 	/** External session ID from the issue tracker (e.g., Linear's AgentSession ID) */
@@ -139,7 +139,6 @@ export interface CyrusAgentSession {
 	openedPrs?: Record<string, OpenedPullRequest>;
 	// NOTE: Only one of these will be populated
 	claudeSessionId?: string; // Claude-specific session ID (assigned once it initializes)
-	geminiSessionId?: string; // Gemini-specific session ID (assigned once it initializes)
 	codexSessionId?: string; // Codex-specific session ID (assigned once it initializes)
 	opencodeSessionId?: string; // OpenCode-specific session ID (assigned once it initializes)
 	agentRunner?: IAgentRunner;
@@ -156,9 +155,8 @@ export interface CyrusAgentSession {
 	};
 }
 
-export interface CyrusAgentSessionEntry {
+export interface JingbongAgentSessionEntry {
 	claudeSessionId?: string; // originated in this Claude session (if using Claude)
-	geminiSessionId?: string; // originated in this Gemini session (if using Gemini)
 	codexSessionId?: string; // originated in this Codex session (if using Codex)
 	opencodeSessionId?: string; // originated in this OpenCode session (if using OpenCode)
 	linearAgentActivityId?: string; // got assigned this ID in linear, after creation, for this 'agent activity'

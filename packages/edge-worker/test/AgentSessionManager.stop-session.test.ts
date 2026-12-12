@@ -21,7 +21,7 @@ describe("AgentSessionManager stop-session behavior", () => {
 
 		manager = new AgentSessionManager();
 
-		manager.createCyrusAgentSession(
+		manager.createJingbongAgentSession(
 			sessionId,
 			issueId,
 			{

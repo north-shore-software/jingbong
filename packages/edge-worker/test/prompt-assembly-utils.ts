@@ -162,10 +162,9 @@ export class PromptScenario {
 	}
 
 	withRepository(repo: any) {
-		// Ensure repo has required fields for prompt assembly (baseBranch, labelPrompts, repositoryPath)
+		// Ensure repo has required fields for prompt assembly (baseBranch, repositoryPath)
 		const fullRepo = {
 			baseBranch: "main",
-			labelPrompts: {},
 			repositoryPath: repo.repositoryPath ?? repo.path ?? "/test/repo",
 			linearWorkspaceId: repo.linearWorkspaceId ?? repo.id,
 			...repo,
@@ -180,7 +179,6 @@ export class PromptScenario {
 	withRepositories(repos: any[]) {
 		const fullRepos = repos.map((repo) => ({
 			baseBranch: "main",
-			labelPrompts: {},
 			repositoryPath: repo.repositoryPath ?? repo.path ?? "/test/repo",
 			...repo,
 		}));

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { createCyrusToolsServer } from "../../../src/tools/jingbong-tools/index.js";
+import { createJingbongToolsServer } from "../../../src/tools/jingbong-tools/index.js";
 
 describe("CYPACK-478: Zod v3 vs v4 peer dependency mismatch", () => {
 	it("should document the version mismatch causing keyValidator._parse error", () => {
@@ -23,7 +23,7 @@ describe("CYPACK-478: Zod v3 vs v4 peer dependency mismatch", () => {
 	it("should create jingbong-tools server successfully (but fail at runtime)", () => {
 		// Server creation succeeds because the tool() function doesn't
 		// validate schemas at definition time
-		const server = createCyrusToolsServer({} as any);
+		const server = createJingbongToolsServer({} as any);
 
 		// Verify server was created
 		expect(server).toBeDefined();

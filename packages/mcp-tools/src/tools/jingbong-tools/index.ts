@@ -1,13 +1,8 @@
-import { tmpdir } from "node:os";
 import { basename, extname } from "node:path";
 import { IssueRelationType, type LinearClient } from "@linear/sdk";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import fs from "fs-extra";
-import OpenAI from "openai";
 import { z } from "zod";
-import { registerImageTools } from "../image-tools/index.js";
-import { registerSoraTools } from "../sora-tools/index.js";
-import { registerGetAgentSessionContentsTool } from "./get-agent-session-contents.js";
 
 /**
  * Detect MIME type based on file extension
@@ -73,24 +68,9 @@ function getMimeType(filename: string): string {
 }
 
 /**
- * Options for creating Cyrus tools with session management capabilities
+ * Options for creating Jingbong MCP tools
  */
-export interface CyrusToolsOptions {
-	/**
-	 * Callback to register a child-to-parent session mapping
-	 * Called when a new agent session is created
-	 */
-	onSessionCreated?: (childSessionId: string, parentSessionId: string) => void;
-
-	/**
-	 * Callback to deliver feedback to a parent session
-	 * Called when feedback is given to a child session
-	 */
-	onFeedbackDelivery?: (
-		childSessionId: string,
-		message: string,
-	) => Promise<boolean>;
-
+export interface JingbongToolsOptions {
 	/**
 	 * The ID of the current parent session (if any)
 	 */
@@ -98,17 +78,16 @@ export interface CyrusToolsOptions {
 }
 
 /**
- * Create a standard MCP SDK server with Cyrus tools.
+ * Create a standard MCP SDK server with Jingbong tools.
  */
-export function createCyrusToolsServer(
+export function createJingbongToolsServer(
 	linearClient: LinearClient,
-	options: CyrusToolsOptions = {},
+	_options: JingbongToolsOptions = {},
 ): McpServer {
 	const server = new McpServer({
 		name: "jingbong-tools",
 		version: "1.0.0",
 	});
-	registerGetAgentSessionContentsTool(server, linearClient);
 
 	server.registerTool(
 		"linear_upload_file",
@@ -240,70 +219,6 @@ export function createCyrusToolsServer(
 					],
 				};
 			}
-		},
-	);
-
-	server.registerTool(
-		"linear_agent_give_feedback",
-		{
-			description:
-				"Provide feedback to a child agent session to continue its processing.",
-			inputSchema: {
-				agentSessionId: z
-					.string()
-					.describe("The ID of the child agent session to provide feedback to"),
-				message: z
-					.string()
-					.describe("The feedback message to send to the child agent session"),
-			},
-		},
-		async ({ agentSessionId, message }) => {
-			if (!agentSessionId) {
-				return {
-					content: [
-						{
-							type: "text" as const,
-							text: JSON.stringify({
-								success: false,
-								error: "agentSessionId is required",
-							}),
-						},
-					],
-				};
-			}
-
-			if (!message) {
-				return {
-					content: [
-						{
-							type: "text" as const,
-							text: JSON.stringify({
-								success: false,
-								error: "message is required",
-							}),
-						},
-					],
-				};
-			}
-
-			if (options.onFeedbackDelivery) {
-				try {
-					await options.onFeedbackDelivery(agentSessionId, message);
-				} catch (error) {
-					console.error("[CyrusTools] Failed to deliver feedback:", error);
-				}
-			}
-
-			return {
-				content: [
-					{
-						type: "text" as const,
-						text: JSON.stringify({
-							success: true,
-						}),
-					},
-				],
-			};
 		},
 	);
 
@@ -540,267 +455,6 @@ export function createCyrusToolsServer(
 			}
 		},
 	);
-
-	server.registerTool(
-		"linear_get_agent_sessions",
-		{
-			description:
-				"Get all agent sessions. Returns a paginated list of agent sessions with their details including status, timestamps, and associated issues.",
-			inputSchema: {
-				first: z
-					.number()
-					.optional()
-					.describe(
-						"Number of items to fetch from the beginning (default: 50, max: 250)",
-					),
-				after: z
-					.string()
-					.optional()
-					.describe("Cursor to start fetching items after"),
-				before: z
-					.string()
-					.optional()
-					.describe("Cursor to start fetching items before"),
-				last: z
-					.number()
-					.optional()
-					.describe("Number of items to fetch from the end"),
-				includeArchived: z
-					.boolean()
-					.optional()
-					.describe(
-						"Whether to include archived agent sessions (default: false)",
-					),
-				orderBy: z
-					.enum(["createdAt", "updatedAt"])
-					.optional()
-					.describe(
-						"Field to order results by (default: updatedAt). Can be 'createdAt' or 'updatedAt'",
-					),
-			},
-		},
-		async ({
-			first = 50,
-			after,
-			before,
-			last,
-			includeArchived = false,
-			orderBy,
-		}) => {
-			try {
-				const finalFirst = first
-					? Math.min(Math.max(1, first), 250)
-					: undefined;
-				const finalLast = last ? Math.min(Math.max(1, last), 250) : undefined;
-
-				const variables: any = {};
-				if (finalFirst !== undefined) variables.first = finalFirst;
-				if (after) variables.after = after;
-				if (before) variables.before = before;
-				if (finalLast !== undefined) variables.last = finalLast;
-				if (includeArchived !== undefined)
-					variables.includeArchived = includeArchived;
-				if (orderBy) variables.orderBy = orderBy;
-
-				const sessionsConnection = await linearClient.agentSessions(variables);
-				const sessions = await sessionsConnection.nodes;
-
-				const sessionsData = sessions.map((session) => ({
-					id: session.id,
-					createdAt: session.createdAt.toISOString(),
-					updatedAt: session.updatedAt.toISOString(),
-					startedAt: session.startedAt?.toISOString() || null,
-					endedAt: session.endedAt?.toISOString() || null,
-					dismissedAt: session.dismissedAt?.toISOString() || null,
-					archivedAt: session.archivedAt?.toISOString() || null,
-					externalLink: session.externalLink || null,
-					summary: session.summary || null,
-					plan: session.plan || null,
-					sourceMetadata: session.sourceMetadata || null,
-				}));
-
-				const pageInfo = await sessionsConnection.pageInfo;
-
-				return {
-					content: [
-						{
-							type: "text" as const,
-							text: JSON.stringify(
-								{
-									success: true,
-									count: sessionsData.length,
-									sessions: sessionsData,
-									pageInfo: {
-										hasNextPage: pageInfo.hasNextPage,
-										hasPreviousPage: pageInfo.hasPreviousPage,
-										startCursor: pageInfo.startCursor,
-										endCursor: pageInfo.endCursor,
-									},
-								},
-								null,
-								2,
-							),
-						},
-					],
-				};
-			} catch (error) {
-				return {
-					content: [
-						{
-							type: "text" as const,
-							text: JSON.stringify({
-								success: false,
-								error: error instanceof Error ? error.message : String(error),
-							}),
-						},
-					],
-				};
-			}
-		},
-	);
-
-	server.registerTool(
-		"linear_get_agent_session",
-		{
-			description:
-				"Get a single agent session by ID. Returns detailed information about the agent session including its status, timestamps, associated issue, and metadata.",
-			inputSchema: {
-				sessionId: z
-					.string()
-					.describe("The ID of the agent session to retrieve (UUID)"),
-			},
-		},
-		async ({ sessionId }) => {
-			try {
-				const session = await linearClient.agentSession(sessionId);
-
-				if (!session) {
-					return {
-						content: [
-							{
-								type: "text" as const,
-								text: JSON.stringify({
-									success: false,
-									error: `Agent session ${sessionId} not found`,
-								}),
-							},
-						],
-					};
-				}
-
-				const [issue, creator, appUser, comment, sourceComment, dismissedBy] =
-					await Promise.all([
-						session.issue,
-						session.creator,
-						session.appUser,
-						session.comment,
-						session.sourceComment,
-						session.dismissedBy,
-					]);
-
-				const sessionData = {
-					id: session.id,
-					createdAt: session.createdAt.toISOString(),
-					updatedAt: session.updatedAt.toISOString(),
-					startedAt: session.startedAt?.toISOString() || null,
-					endedAt: session.endedAt?.toISOString() || null,
-					dismissedAt: session.dismissedAt?.toISOString() || null,
-					archivedAt: session.archivedAt?.toISOString() || null,
-					externalLink: session.externalLink || null,
-					summary: session.summary || null,
-					plan: session.plan || null,
-					sourceMetadata: session.sourceMetadata || null,
-					issue: issue
-						? {
-								id: issue.id,
-								identifier: issue.identifier,
-								title: issue.title,
-								url: issue.url,
-								description: issue.description,
-								priority: issue.priority,
-								priorityLabel: issue.priorityLabel,
-							}
-						: null,
-					creator: creator
-						? {
-								id: creator.id,
-								name: creator.name,
-								email: creator.email,
-								displayName: creator.displayName,
-							}
-						: null,
-					appUser: appUser
-						? {
-								id: appUser.id,
-								name: appUser.name,
-							}
-						: null,
-					comment: comment
-						? {
-								id: comment.id,
-								body: comment.body,
-								createdAt: comment.createdAt.toISOString(),
-							}
-						: null,
-					sourceComment: sourceComment
-						? {
-								id: sourceComment.id,
-								body: sourceComment.body,
-								createdAt: sourceComment.createdAt.toISOString(),
-							}
-						: null,
-					dismissedBy: dismissedBy
-						? {
-								id: dismissedBy.id,
-								name: dismissedBy.name,
-								email: dismissedBy.email,
-							}
-						: null,
-				};
-
-				return {
-					content: [
-						{
-							type: "text" as const,
-							text: JSON.stringify(
-								{
-									success: true,
-									session: sessionData,
-								},
-								null,
-								2,
-							),
-						},
-					],
-				};
-			} catch (error) {
-				return {
-					content: [
-						{
-							type: "text" as const,
-							text: JSON.stringify({
-								success: false,
-								error: error instanceof Error ? error.message : String(error),
-							}),
-						},
-					],
-				};
-			}
-		},
-	);
-
-	// Register OpenAI-based tools if OPENAI_API_KEY is available
-	const openaiApiKey = process.env.OPENAI_API_KEY;
-	if (openaiApiKey) {
-		const openaiClient = new OpenAI({
-			apiKey: openaiApiKey,
-			timeout: 600 * 1000, // 10 minutes
-		});
-		const outputDirectory = tmpdir();
-
-		registerImageTools(server, openaiClient, outputDirectory);
-		registerSoraTools(server, openaiClient, outputDirectory);
-	}
 
 	return server;
 }

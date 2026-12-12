@@ -1,196 +1,129 @@
 ---
 name: jingbong-setup-launch
-description: Print a summary of the Jingbong setup and offer to start the agent.
+description: Summarize the Jingbong setup, configure background persistence, verify sandbox CA trust, and launch Jingbong.
 ---
 
-**CRITICAL: Never use `Read`, `Edit`, or `Write` tools on `~/.jingbong/.env` or any file inside `~/.jingbong/`. Use only `Bash` commands (`grep`, `printf >>`, etc.) to interact with env files — secrets must never be read into the conversation context.**
+**CRITICAL: Never print `~/.jingbong/.env` or OAuth tokens from `~/.jingbong/config.json` into conversation context. Check only presence counts and non-secret fields.**
 
 # Setup Launch
 
-Prints a summary of the completed setup and offers to start Jingbong.
+Summarizes the completed configuration, sets up background persistence, checks sandbox CA trust if enabled, and verifies Jingbong is running.
 
-## Step 1: Gather Configuration
+## Step 1: Gather Configuration Status
 
-Read current state:
+Run read-only, secret-safe checks:
 
 ```bash
-# Base URL
-grep '^JINGBONG_BASE_URL=' ~/.jingbong/.env 2>/dev/null | cut -d= -f2-
-
-# Linear
-grep -c '^LINEAR_CLIENT_ID=' ~/.jingbong/.env 2>/dev/null
-
-# GitHub
-gh auth status 2>&1 | head -1
-
-# Repositories
-cat ~/.jingbong/config.json 2>/dev/null
-
-# Claude auth
-grep -c -E '^(ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN)=' ~/.jingbong/.env 2>/dev/null
+echo "Endpoint: $(grep '^JINGBONG_BASE_URL=' ~/.jingbong/.env 2>/dev/null | cut -d= -f2-)"
+echo "Default runner: $(jq -r '.defaultRunner // "claude (default)"' ~/.jingbong/config.json 2>/dev/null)"
+echo "Linear env keys: $(grep -c -E '^LINEAR_(CLIENT_ID|CLIENT_SECRET|WEBHOOK_SECRET)=.' ~/.jingbong/.env 2>/dev/null || echo 0)/3"
+echo "Linear workspaces: $(jq -r '(.linearWorkspaces // {} | keys | length)' ~/.jingbong/config.json 2>/dev/null || echo 0)"
+echo "GitHub App ID set: $(grep -c '^GITHUB_APP_ID=.' ~/.jingbong/.env 2>/dev/null || echo 0)"
+echo "GitHub bot handle: $(grep '^GITHUB_BOT_USERNAME=' ~/.jingbong/.env 2>/dev/null | cut -d= -f2-)"
+echo "Cloudflare tunnel: $(grep -c '^CLOUDFLARE_TOKEN=.' ~/.jingbong/.env 2>/dev/null || echo 0)"
+echo "Repositories:"
+jq -r '.repositories[]? | "  • \(.name) (\(.baseBranch))"' ~/.jingbong/config.json 2>/dev/null
 ```
 
 ## Step 2: Print Summary
 
-Print a formatted summary:
+Display a concise summary showing endpoint, default runner, Linear status, GitHub App status, and configured repositories.
 
+## Step 3: Start Jingbong (and Persistence)
+
+Ask the user how they want to run Jingbong:
+
+1. **systemd (Linux)** — native OS service (`systemctl`), starts on boot.
+2. **pm2** — Node.js process manager (macOS or Linux), auto-restarts on crash.
+3. **Foreground** — run `jingbong` directly in a terminal for testing.
+
+### Option 1: systemd (Linux)
+
+```bash
+JINGBONG_BIN=$(which jingbong)
+JINGBONG_USER=$(whoami)
+
+sudo tee /etc/systemd/system/jingbong.service > /dev/null << EOF
+[Unit]
+Description=Jingbong Coding Agent
+After=network.target
+
+[Service]
+Type=simple
+User=$JINGBONG_USER
+EnvironmentFile=$HOME/.jingbong/.env
+ExecStart=$JINGBONG_BIN
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+sudo systemctl daemon-reload
+sudo systemctl enable --now jingbong
 ```
-┌─────────────────────────────────────┐
-│       Jingbong Setup Complete       │
-├─────────────────────────────────────┤
-│                                     │
-│  Endpoint: https://your-url.com     │
-│  Claude:   ✓ API key configured     │
-│                                     │
-│  Surfaces:                          │
-│    Linear:  ✓ Workspace connected   │
-│    GitHub:  ✓ CLI authenticated     │
-│                                     │
-│  Repositories:                      │
-│    • yourorg/yourrepo               │
-│    • yourorg/another-repo           │
-│                                     │
-└─────────────────────────────────────┘
+
+Useful commands: `sudo systemctl status jingbong`, `sudo journalctl -u jingbong -f`, `sudo systemctl restart jingbong`.
+
+### Option 2: pm2
+
+```bash
+which pm2 || npm install -g pm2
+pm2 start jingbong --name jingbong
+pm2 save
+pm2 startup
 ```
 
-Use ✓ for configured items and ✗ for skipped/unconfigured items.
+Run the startup command printed by `pm2 startup` if the user wants launch-on-boot.
 
-## Step 3: Make Jingbong Persistent
-
-Jingbong needs to run as a background process so it stays alive and restarts after reboots. **Use the `AskUserQuestion` tool if available** to ask:
-
-> **How would you like to keep Jingbong running in the background?**
->
-> 1. **pm2** (recommended) — Node.js process manager. Simple to set up, auto-restarts on crash, log management built in. Best for most users.
-> 2. **systemd** (Linux only) — OS-level service manager. Starts on boot automatically, managed with `systemctl`. Best for dedicated Linux servers.
-> 3. **Neither** — just run `jingbong` in the foreground for now (you can set up persistence later).
-
-### Option 1: pm2
-
-The agent should run all of these commands directly:
-
-1. Check if pm2 is installed (`which pm2`). If not, install it (`npm install -g pm2`).
-2. Start Jingbong: `pm2 start jingbong --name jingbong`
-3. Save the process list: `pm2 save`
-4. Run `pm2 startup` — this prints a system-specific command. The agent should run that output command too (it typically requires `sudo`).
-
-After setup, inform the user of useful commands:
-- `pm2 logs jingbong` — view logs
-- `pm2 restart jingbong` — restart
-- `pm2 stop jingbong` — stop
-
-### Option 2: systemd (Linux only)
-
-The agent should run all of these commands directly:
-
-1. Resolve the actual values for the service file:
-   ```bash
-   JINGBONG_BIN=$(which jingbong)
-   JINGBONG_USER=$(whoami)
-   ```
-
-2. Write the service file:
-   ```bash
-   sudo tee /etc/systemd/system/jingbong.service > /dev/null << EOF
-   [Unit]
-   Description=Jingbong AI Agent
-   After=network.target
-
-   [Service]
-   Type=simple
-   User=$JINGBONG_USER
-   EnvironmentFile=/home/$JINGBONG_USER/.jingbong/.env
-   ExecStart=$JINGBONG_BIN
-   Restart=always
-   RestartSec=10
-
-   [Install]
-   WantedBy=multi-user.target
-   EOF
-   ```
-
-3. Enable and start:
-   ```bash
-   sudo systemctl daemon-reload
-   sudo systemctl enable jingbong
-   sudo systemctl start jingbong
-   ```
-
-After setup, inform the user of useful commands:
-- `sudo systemctl status jingbong` — check status
-- `sudo journalctl -u jingbong -f` — view logs
-- `sudo systemctl restart jingbong` — restart
+Useful commands: `pm2 logs jingbong`, `pm2 restart jingbong`, `pm2 stop jingbong`.
 
 ### Option 3: Foreground
-
-Run directly:
 
 ```bash
 jingbong
 ```
 
-## Step 4: Start ngrok (if applicable)
+## Step 4: Sandbox CA Certificate Trust (only if `sandbox.enabled` is true)
 
-If the user configured ngrok in the endpoint step, the agent should start it:
-
-```bash
-ngrok start jingbong
-```
-
-If using pm2, also make ngrok persistent:
+Check whether sandbox mode is enabled:
 
 ```bash
-pm2 start "ngrok start jingbong" --name ngrok
-pm2 save
+jq -r '.sandbox.enabled // false' ~/.jingbong/config.json 2>/dev/null
 ```
 
-## Step 5: Sandbox CA Certificate Trust (if sandbox enabled)
+If `true`, check system CA trust (note: the cert is generated on first start at `~/.jingbong/certs/jingbong-egress-ca.pem`):
 
-If the user's `~/.jingbong/config.json` has `sandbox.enabled: true`, check whether the egress proxy CA certificate is trusted in the system keychain.
+- **macOS:**
+  ```bash
+  security find-certificate -c "Jingbong Egress Proxy CA" /Library/Keychains/System.keychain 2>&1
+  ```
+  If missing, offer to trust it:
+  ```bash
+  sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain ~/.jingbong/certs/jingbong-egress-ca.pem
+  ```
+- **Linux:**
+  ```bash
+  test -f /usr/local/share/ca-certificates/jingbong-egress-ca.crt && echo "trusted" || echo "not trusted"
+  ```
+  If missing, offer to trust it:
+  ```bash
+  sudo cp ~/.jingbong/certs/jingbong-egress-ca.pem /usr/local/share/ca-certificates/jingbong-egress-ca.crt && sudo update-ca-certificates
+  ```
 
-**Check if sandbox is enabled:**
+If trusted system-wide, offer to set `sandbox.systemWideCert: true` in `~/.jingbong/config.json`.
+
+## Step 5: Verify Running
 
 ```bash
-grep -o '"enabled":\s*true' ~/.jingbong/config.json 2>/dev/null | head -1
+PORT=$(grep '^JINGBONG_SERVER_PORT=' ~/.jingbong/.env 2>/dev/null | cut -d= -f2-)
+curl -fsSL "http://127.0.0.1:${PORT:-3456}/status"
 ```
 
-If sandbox is enabled, check trust status:
-
-```bash
-# macOS — check System keychain for the Jingbong CA
-security find-certificate -c "Cyrus Egress Proxy CA" /Library/Keychains/System.keychain 2>&1
-```
-
-- If the cert is found (exit code 0): report ✓ trusted. Offer to set `sandbox.systemWideCert: true` in config.json to skip per-session cert env vars.
-- If not found (exit code 44): inform the user and offer to run the trust command:
-
-```bash
-sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain ~/.jingbong/certs/jingbong-egress-ca.pem
-```
-
-On Linux, check with `test -f /usr/local/share/ca-certificates/jingbong-egress-ca.crt`. If not present:
-
-```bash
-sudo cp ~/.jingbong/certs/jingbong-egress-ca.pem /usr/local/share/ca-certificates/jingbong-egress-ca.crt
-sudo update-ca-certificates
-```
-
-After trusting system-wide, offer to set `sandbox.systemWideCert: true` in config.json. This skips per-session cert env vars (`NODE_EXTRA_CA_CERTS`, `GIT_SSL_CAINFO`, etc.) since the OS cert store handles trust for all tools.
-
-If the user declines system-wide trust, Jingbong still works — it sets cert env vars per-session. But some tools (Bun, .NET, curl on macOS with SecureTransport) will only work with system-wide trust.
-
-## Step 6: Verify Running
-
-Once Jingbong starts, verify it's listening:
-
-```bash
-curl -s http://localhost:3456/status
-```
-
-Should return `{"status":"idle"}` or similar.
-
-> Then try assigning a Linear issue to Jingbong, to verify the full pipeline works!
+Should return `{"status":"idle"}`.
 
 ## Completion
 
-> ✓ Jingbong is running and ready. Assign a Linear issue to test it out!
+> ✓ Jingbong is running.
+> Test it by mentioning `@jingbong` in a Linear issue comment (e.g. `@jingbong summarize this issue` or `@jingbong cp`) or on a GitHub PR comment!

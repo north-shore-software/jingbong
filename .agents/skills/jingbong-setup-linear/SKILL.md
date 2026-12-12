@@ -1,50 +1,34 @@
 ---
 name: jingbong-setup-linear
-description: Create a Linear OAuth application and configure Jingbong to use it — supports agent-browser automation or guided manual setup.
+description: Create a Linear OAuth application and authorize Jingbong for comment-mode threads and reactions.
 ---
 
-**CRITICAL: Never use `Read`, `Edit`, or `Write` tools on `~/.jingbong/.env` or any file inside `~/.jingbong/`. Use only `Bash` commands (`grep`, `printf >>`, etc.) to interact with env files — secrets must never be read into the conversation context. Never scrape, extract, or read secret values from web pages — guide the user to copy them manually.**
+**CRITICAL: Never read `~/.jingbong/.env` or OAuth tokens in `~/.jingbong/config.json` into conversation context. Never scrape or extract secrets from web pages — let the user copy secrets into `~/.jingbong/.env` directly.**
 
 # Setup Linear
 
-Creates a Linear OAuth application and configures credentials so Jingbong can receive webhooks and respond to issues.
+Creates a Linear OAuth application configured for Jingbong's comment mode (`@jingbong` mentions and reactions, without Linear agent sessions) and runs `jingbong self-auth-linear`.
 
 ## Step 1: Check Existing Configuration
 
 ```bash
-grep -E '^LINEAR_CLIENT_ID=' ~/.jingbong/.env 2>/dev/null
+grep -c '^LINEAR_CLIENT_ID=.' ~/.jingbong/.env 2>/dev/null || echo "0"
+jq -r '(.linearWorkspaces // {} | keys | length)' ~/.jingbong/config.json 2>/dev/null || echo "0"
 ```
 
-If `LINEAR_CLIENT_ID` is already set, check if OAuth is also complete:
+If both counts are `>= 1`, Linear is already configured — inform the user and skip to completion.
 
-```bash
-grep -q '"workspaces"' ~/.jingbong/config.json 2>/dev/null && echo "configured" || echo "not configured"
-```
-
-If both are set, inform the user:
-
-> Linear is already configured. Skipping this step.
-> To reconfigure, remove `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET`, and `LINEAR_WEBHOOK_SECRET` from `~/.jingbong/.env` and re-run.
-
-Skip to completion.
-
-## Step 2: Get JINGBONG_BASE_URL
-
-Read the base URL from the env file (set by `setup-endpoint`):
+## Step 2: Read `JINGBONG_BASE_URL`
 
 ```bash
 grep '^JINGBONG_BASE_URL=' ~/.jingbong/.env | cut -d= -f2-
 ```
 
-This is needed for the callback and webhook URLs.
+If missing, stop and run `jingbong-setup-endpoint` first.
 
 ## Step 3: Create Linear OAuth App From Manifest
 
-Linear OAuth apps must be created from a manifest-backed setup URL. Do not create the app from scratch or fill each field manually. The manifest flow keeps the app configuration reproducible and avoids drift in callback, webhook, and event type settings.
-
-### 3a. Build the manifest URL
-
-Generate a JSON OAuth app manifest and encode it into Linear's `manifest` query parameter:
+Build the manifest-backed app creation URL. Note that Jingbong deliberately enables **Comment**, **Reaction**, **Inbox notifications (`AppUserNotification`)**, **PermissionChange**, and **Issue** webhooks, and leaves **Agent session events (`AgentSessionEvent`) disabled** so mentions stay ordinary comment threads.
 
 ```bash
 JINGBONG_BASE_URL="<JINGBONG_BASE_URL>" \
@@ -56,7 +40,7 @@ const fs = require("node:fs");
 const baseUrl = process.env.JINGBONG_BASE_URL.replace(/\/+$/, "");
 const agentName = process.env.AGENT_NAME || "Jingbong";
 const agentDescription =
-	process.env.AGENT_DESCRIPTION || "AI coding agent for automated development";
+	process.env.AGENT_DESCRIPTION || "Self-hosted AI coding agent";
 
 const manifest = {
 	$schema: "https://linear.app/.well-known/oauth-app-manifest.schema.json",
@@ -87,125 +71,39 @@ const manifest = {
 	},
 };
 
-const manifestJson = JSON.stringify(manifest, null, 2);
 const manifestUrl = `https://linear.app/settings/api/applications/new?manifest=${encodeURIComponent(JSON.stringify(manifest))}`;
-
-fs.writeFileSync("/tmp/jingbong-linear-oauth-app-manifest.json", `${manifestJson}\n`);
 fs.writeFileSync("/tmp/jingbong-linear-oauth-app-url.txt", `${manifestUrl}\n`);
-
-console.log(manifestJson);
-console.log(`\n${manifestUrl}`);
+console.log(manifestUrl);
 NODE
-
-LINEAR_MANIFEST_URL="$(cat /tmp/jingbong-linear-oauth-app-url.txt)"
 ```
 
-The same URL is now stored in `LINEAR_MANIFEST_URL` for automation commands and in `/tmp/jingbong-linear-oauth-app-url.txt` for manual copy/paste. The JSON is stored in `/tmp/jingbong-linear-oauth-app-manifest.json` for review/debugging only; do not ask the user to fill the OAuth app form manually from it.
+*(Note: Linear rejects OAuth app names containing the word "Linear" or a URL.)*
 
-If `<AGENT_NAME>` contains the word "Linear" or a URL, choose a different OAuth application name before building the manifest. Linear rejects OAuth client names with those values.
+Open the generated URL (via browser automation if available, or by handing the URL to the user):
 
-Determine which browser automation mode to use (see orchestrator rules):
+1. Sign in to Linear if prompted.
+2. Verify the pre-filled settings:
+   - **Redirect callback URL:** `<JINGBONG_BASE_URL>/callback`
+   - **Webhook URL:** `<JINGBONG_BASE_URL>/linear-webhook` (enabled)
+   - **Event types:** Comments, Reactions, Inbox notifications, Permission changes, Issues (**Agent session events** disabled)
+   - **Distribution:** private (not public)
+3. Click **Create**.
 
-1. If `claude-in-chrome` MCP tools are available → use **Path A-1** (claude-in-chrome)
-2. If `agent-browser` is installed (`which agent-browser`) and a Chrome debug session is connected → use **Path A-2** (agent-browser)
-3. Otherwise → use **Path B** (manual)
+**Do NOT screenshot credential pages or scrape secrets.**
 
-### Path A-1: claude-in-chrome Automation
+## Step 4: Save Credentials to `~/.jingbong/.env`
 
-Use the `mcp__claude-in-chrome__*` tools to navigate and interact with the user's existing Chrome browser. The user is likely already signed in to Linear.
-
-Navigate to `LINEAR_MANIFEST_URL`. The page should open with the manifest-applied OAuth app configuration already populated.
-
-Review only non-secret fields:
-
-- Application name matches `<AGENT_NAME>`
-- Developer name is `Self-hosted`
-- Developer URL is `https://github.com/north-shore-software/jingbong`
-- Redirect callback URLs contains `<JINGBONG_BASE_URL>/callback`
-- Webhook is enabled with URL `<JINGBONG_BASE_URL>/linear-webhook`
-- Event types include Comments, Reactions, Inbox notifications, Permission changes, and Issues (leave Agent session events disabled)
-- Public/distribution is private or disabled
-
-If the user is not signed in, pause and ask them to sign in. After review, click **Create**. **Do NOT screenshot credential pages or attempt to scrape secrets.** Proceed to Step 4.
-
-### Path A-2: agent-browser Automation
-
-If `agent-browser` is connected to a Chrome debug session, automate the Linear app creation.
-
-#### 3b. Navigate to the manifest URL
+Add empty placeholders if missing:
 
 ```bash
-agent-browser navigate "$LINEAR_MANIFEST_URL"
+grep -q '^LINEAR_CLIENT_ID=' ~/.jingbong/.env 2>/dev/null || echo 'LINEAR_CLIENT_ID=' >> ~/.jingbong/.env
+grep -q '^LINEAR_CLIENT_SECRET=' ~/.jingbong/.env 2>/dev/null || echo 'LINEAR_CLIENT_SECRET=' >> ~/.jingbong/.env
+grep -q '^LINEAR_WEBHOOK_SECRET=' ~/.jingbong/.env 2>/dev/null || echo 'LINEAR_WEBHOOK_SECRET=' >> ~/.jingbong/.env
 ```
 
-Wait for page to load. Take a screenshot to verify you're on the right page and logged in.
+Have the user paste **Client ID**, **Client Secret**, and **Webhook Signing Secret** from the Linear app settings page into `~/.jingbong/.env` (using their editor or `read -s`).
 
-#### 3c. Review and create
-
-Review the same non-secret manifest-applied fields listed in Path A-1. If the page asks the user to sign in, pause and let them complete sign-in. Click **Create**.
-
-After creation, Linear redirects to the app settings page. **Do NOT screenshot credential pages or attempt to scrape secrets.** Proceed to Step 4.
-
-### Path B: Manual Guided Setup
-
-Guide the user through manual creation:
-
-> ### Create a Linear OAuth Application
->
-> 1. Open this manifest-backed Linear app creation URL:
->
->    `<LINEAR_MANIFEST_URL>`
->
-> 2. Sign in to Linear if prompted, then review the pre-filled settings:
->    - **Application name:** `<AGENT_NAME>`
->    - **Developer name:** `Self-hosted`
->    - **Developer URL:** `https://github.com/north-shore-software/jingbong`
->    - **Redirect callback URLs:** `<JINGBONG_BASE_URL>/callback`
->    - **Webhook URL:** `<JINGBONG_BASE_URL>/linear-webhook`
->    - **Webhook:** ✓ enabled
->    - **Event types:** ✓ Comments, ✓ Reactions, ✓ Inbox notifications, ✓ Permission changes, ✓ Issues (✗ leave Agent session events disabled)
->    - **Public:** ✗ leave disabled (this is a private self-hosted app)
->
-> 3. Click **Create**
-
-Proceed to Step 4.
-
-## Step 4: Collect Credentials
-
-**The agent must NOT scrape, read, or extract secrets from the page.** The user copies them manually into the env file.
-
-### 4a. Add credential placeholders
-
-```bash
-grep -q '^LINEAR_CLIENT_ID=' ~/.jingbong/.env || echo 'LINEAR_CLIENT_ID=' >> ~/.jingbong/.env
-grep -q '^LINEAR_CLIENT_SECRET=' ~/.jingbong/.env || echo 'LINEAR_CLIENT_SECRET=' >> ~/.jingbong/.env
-grep -q '^LINEAR_WEBHOOK_SECRET=' ~/.jingbong/.env || echo 'LINEAR_WEBHOOK_SECRET=' >> ~/.jingbong/.env
-```
-
-### 4b. Open env file for editing
-
-```bash
-# macOS
-code --new-window ~/.jingbong/.env 2>/dev/null || open -a TextEdit ~/.jingbong/.env
-# Linux
-code --new-window ~/.jingbong/.env 2>/dev/null || xdg-open ~/.jingbong/.env
-```
-
-### 4c. Guide the user
-
-Tell the user:
-
-> I've opened `~/.jingbong/.env`. You need to paste three values from your Linear app settings page:
->
-> 1. **Client ID** — copy it and paste after `LINEAR_CLIENT_ID=`
-> 2. **Client Secret** — click the copy button next to it (it's masked with dots), paste after `LINEAR_CLIENT_SECRET=`
-> 3. **Webhook Signing Secret** — click the copy button next to it, paste after `LINEAR_WEBHOOK_SECRET=`
->
-> Save and close the file when done.
-
-### 4d. Verify
-
-After the user confirms they've saved:
+Verify all three are non-empty:
 
 ```bash
 grep -c '^LINEAR_CLIENT_ID=.' ~/.jingbong/.env
@@ -213,31 +111,26 @@ grep -c '^LINEAR_CLIENT_SECRET=.' ~/.jingbong/.env
 grep -c '^LINEAR_WEBHOOK_SECRET=.' ~/.jingbong/.env
 ```
 
-All three must return 1 (the `.` after `=` ensures the value is not empty). If any are 0, ask the user to check the file.
+All three must print `1`.
 
-## Step 5: Authorize with Linear
+## Step 5: Authorize the Workspace
 
-Run the OAuth authorization flow:
+Run:
 
 ```bash
 jingbong self-auth-linear
 ```
 
-This will:
-1. Start a temporary OAuth callback server
-2. Open the browser to Linear's authorization page
-3. After the user clicks **Authorize**, save tokens to `~/.jingbong/config.json`
+This authorizes the app with `scope=read,write,app:mentionable&actor=app` (no `app:assignable`), so Jingbong appears in Linear's `@`-mention autocomplete without opening Linear agent sessions or appearing as an issue assignee.
 
-Verify authorization succeeded:
+Verify the workspace was saved (without printing tokens):
 
 ```bash
-cat ~/.jingbong/config.json | grep -c '"workspaces"'
+jq -r '.linearWorkspaces | keys[]' ~/.jingbong/config.json
 ```
-
-If the count is 0, authorization failed. Ask the user to check their credentials and try again.
 
 ## Completion
 
-> ✓ Linear OAuth application created
+> ✓ Linear OAuth application created (comment-mode webhooks, no agent sessions)
 > ✓ Credentials saved to `~/.jingbong/.env`
 > ✓ Workspace authorized via `jingbong self-auth-linear`

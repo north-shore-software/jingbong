@@ -29,13 +29,10 @@ import type {
  */
 const RELOAD_MERGED_KEYS = [
 	"repositories",
-	"ngrokAuthToken",
-	"stripeCustomerId",
 	"global_setup_script",
 	"linearWorkspaces",
 	"claudeDefaultModel",
 	"claudeDefaultFallbackModel",
-	"geminiDefaultModel",
 	"codexDefaultModel",
 	"codexSandboxMode",
 	"opencodeDefaultModel",
@@ -43,7 +40,6 @@ const RELOAD_MERGED_KEYS = [
 	"opencode",
 	"inferOpenCodeRunnerFromProviderModel",
 	"defaultRunner",
-	"promptDefaults",
 	"defaultModel",
 	"defaultFallbackModel",
 	"linearAllowedTools",
@@ -77,8 +73,6 @@ const RELOAD_EXEMPT_KEYS = [
  */
 const GLOBAL_WATCH_EXEMPT_KEYS: ReadonlySet<keyof EdgeConfig> = new Set([
 	"repositories",
-	"ngrokAuthToken",
-	"stripeCustomerId",
 ]);
 
 type ClassifiedReloadKey =
@@ -295,8 +289,6 @@ export class ConfigManager extends EventEmitter {
 			const newConfig: EdgeWorkerConfig = {
 				...this.config,
 				repositories: parsedConfig.repositories || [],
-				ngrokAuthToken:
-					parsedConfig.ngrokAuthToken || this.config.ngrokAuthToken,
 				linearWorkspaces:
 					parsedConfig.linearWorkspaces || this.config.linearWorkspaces,
 				claudeDefaultModel:
@@ -309,8 +301,6 @@ export class ConfigManager extends EventEmitter {
 					parsedConfig.defaultFallbackModel ||
 					this.config.claudeDefaultFallbackModel ||
 					this.config.defaultFallbackModel,
-				geminiDefaultModel:
-					parsedConfig.geminiDefaultModel || this.config.geminiDefaultModel,
 				codexDefaultModel:
 					parsedConfig.codexDefaultModel || this.config.codexDefaultModel,
 				// Removing an explicit mode restores the runner's sandboxed default.
@@ -325,8 +315,6 @@ export class ConfigManager extends EventEmitter {
 					parsedConfig.inferOpenCodeRunnerFromProviderModel ??
 					this.config.inferOpenCodeRunnerFromProviderModel,
 				defaultRunner: parsedConfig.defaultRunner || this.config.defaultRunner,
-				promptDefaults:
-					parsedConfig.promptDefaults || this.config.promptDefaults,
 				// Preserve legacy fields while rolling out new config keys.
 				defaultModel: parsedConfig.defaultModel || this.config.defaultModel,
 				defaultFallbackModel:
@@ -357,8 +345,6 @@ export class ConfigManager extends EventEmitter {
 					parsedConfig.prReviewTrigger ?? this.config.prReviewTrigger,
 				userAccessControl:
 					parsedConfig.userAccessControl ?? this.config.userAccessControl,
-				stripeCustomerId:
-					parsedConfig.stripeCustomerId ?? this.config.stripeCustomerId,
 				global_setup_script:
 					parsedConfig.global_setup_script ?? this.config.global_setup_script,
 				// Sandbox / egress proxy config

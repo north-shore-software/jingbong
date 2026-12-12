@@ -46,7 +46,6 @@ export type {
 } from "./sinks/index.js";
 export {
 	CommentThreadActivitySink,
-	LinearActivitySink,
 	REPLY_SEPARATOR,
 	splitReplies,
 } from "./sinks/index.js";

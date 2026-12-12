@@ -25,7 +25,7 @@ const program = new Command();
 
 program
 	.name("jingbong")
-	.description("AI-powered Linear issue automation using Claude")
+	.description("Self-hosted Linear and GitHub coding agent")
 	.version(packageJson.version)
 	.option(
 		"--jingbong-home <path>",

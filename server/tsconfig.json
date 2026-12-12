@@ -7,7 +7,6 @@
 		"paths": {
 			"jingbong-core": ["../packages/core/src"],
 			"jingbong-claude-runner": ["../packages/claude-runner/src"],
-			"jingbong-simple-agent-runner": ["../packages/simple-agent-runner/src"],
 			"jingbong-edge-worker": [
 				"../packages/edge-worker/dist/edge-worker/src/index.d.ts"
 			]

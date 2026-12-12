@@ -1,6 +1,6 @@
 import type {
-	CyrusAgentSession,
 	ILogger,
+	JingbongAgentSession,
 	RepositoryConfig,
 } from "jingbong-core";
 import { describe, expect, it } from "vitest";
@@ -41,16 +41,16 @@ function makeRepository(): RepositoryConfig {
 }
 
 function makeSession(
-	workspace: CyrusAgentSession["workspace"],
-): CyrusAgentSession {
+	workspace: JingbongAgentSession["workspace"],
+): JingbongAgentSession {
 	return {
 		issueId: "issue-1",
 		issue: { identifier: "ABC-1" },
 		workspace,
-	} as unknown as CyrusAgentSession;
+	} as unknown as JingbongAgentSession;
 }
 
-function buildIssueConfig(session: CyrusAgentSession) {
+function buildIssueConfig(session: JingbongAgentSession) {
 	return makeBuilder().buildIssueConfig({
 		session,
 		repository: makeRepository(),
@@ -77,7 +77,7 @@ describe("RunnerConfigBuilder additionalDirectories (multi-repo skill discovery)
 				"repo-a": "/ws/root/repo-a",
 				"repo-b": "/ws/root/repo-b",
 			},
-		} as unknown as CyrusAgentSession["workspace"]);
+		} as unknown as JingbongAgentSession["workspace"]);
 
 		const { config } = buildIssueConfig(session);
 
@@ -92,7 +92,7 @@ describe("RunnerConfigBuilder additionalDirectories (multi-repo skill discovery)
 		const session = makeSession({
 			path: "/ws/repo-a-worktree",
 			isGitWorktree: true,
-		} as unknown as CyrusAgentSession["workspace"]);
+		} as unknown as JingbongAgentSession["workspace"]);
 
 		const { config } = buildIssueConfig(session);
 
@@ -110,7 +110,7 @@ describe("RunnerConfigBuilder additionalDirectories (multi-repo skill discovery)
 				"repo-a": "/ws/root",
 				"repo-b": "/ws/root/repo-b",
 			},
-		} as unknown as CyrusAgentSession["workspace"]);
+		} as unknown as JingbongAgentSession["workspace"]);
 
 		const { config } = buildIssueConfig(session);
 

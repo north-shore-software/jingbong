@@ -19,7 +19,6 @@ describe("ActivityPoster", () => {
 					{ createAgentActivity } as unknown as IIssueTrackerService,
 				],
 			]),
-			new Map(),
 			{
 				debug: vi.fn(),
 				error: vi.fn(),
