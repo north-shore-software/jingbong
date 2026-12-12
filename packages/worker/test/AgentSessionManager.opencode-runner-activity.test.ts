@@ -123,7 +123,7 @@ describe("AgentSessionManager - OpenCode activity mapping", () => {
 					"- [x] Explore cyrus-hosted /settings/tools page and current platform selector",
 				) &&
 				call[1]?.body.includes(
-					"- [ ] Add toolsets to jingbong-shared EdgeConfig schema + regenerate JSON schemas (in progress)",
+					"- [ ] Add toolsets to jingbong-core EdgeConfig schema + regenerate JSON schemas (in progress)",
 				) &&
 				call[1]?.body.includes(
 					"- [ ] Wire toolsets through cyrus ConfigManager and ToolPermissionResolver (pending)",
