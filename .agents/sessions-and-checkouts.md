@@ -135,7 +135,7 @@ the same session model.
 
 ### 3.1 Where things stand
 
-- `EdgeWorker.createCyrusAgentSession` (`packages/edge-worker/src/EdgeWorker.ts`)
+- `EdgeWorker.createJingbongAgentSession` (`packages/edge-worker/src/EdgeWorker.ts`)
   calls `config.handlers.createWorkspace` (the CLI's handler in
   `server/src/services/WorkerService.ts`), which calls
   `GitService.createGitWorktree`.
@@ -150,7 +150,7 @@ the same session model.
   `GitService.deleteWorktree(<ISSUE-ID>)` under
   `getDefaultWorktreesDir(jingbongHome)`.
 - Sessions are persisted whole by `AgentSessionManager.serializeState` (minus
-  the runner), so new fields on `CyrusAgentSession` survive restarts.
+  the runner), so new fields on `JingbongAgentSession` survive restarts.
 - Tools: `ToolPermissionResolver.buildAllowedTools` / `buildDisallowedTools`.
   Sandbox write paths: `RunnerConfigBuilder` (`allowWrite: [workspace.path, …]`).
 - OpenCode ignores per-run permission rules unless run with `--standalone`
@@ -164,7 +164,7 @@ the same session model.
 
 ### 3.2 Checkout on the session
 
-Add a field to `CyrusAgentSession` (`packages/core/src/CyrusAgentSession.ts`)
+Add a field to `JingbongAgentSession` (`packages/core/src/JingbongAgentSession.ts`)
 recording what the session is checked out at, per repository:
 
 ```ts
@@ -245,7 +245,7 @@ commit-ish override and default.
 - Give session creation an internal `startSession(request)` /
   `promptSession(request)` API carrying the session mode, replacing the fake
   webhooks and `isCommentSessionId` checks in `EdgeWorker`.
-- Call `createSessionCheckout` and store `checkout` on `CyrusAgentSession`.
+- Call `createSessionCheckout` and store `checkout` on `JingbongAgentSession`.
 - When a prompt arrives for an existing session whose worktree is gone (removed
   after a run, or after a restart), recreate it from `checkout` before resuming
   the runner.

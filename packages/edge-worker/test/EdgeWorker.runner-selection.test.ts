@@ -286,7 +286,6 @@ describe("EdgeWorker - Runner Selection Based on Labels", () => {
 				stop: vi.fn().mockResolvedValue(undefined),
 				getFastifyInstance: vi.fn().mockReturnValue({ post: vi.fn() }),
 				getWebhookUrl: vi.fn().mockReturnValue("http://localhost:3456/webhook"),
-				registerOAuthCallbackHandler: vi.fn(),
 			};
 		} as any);
 
@@ -309,7 +308,6 @@ Issue: {{issue_identifier}}`;
 		});
 
 		mockConfig = {
-			proxyUrl: "http://localhost:3000",
 			jingbongHome: TEST_JINGBONG_HOME,
 			repositories: [mockRepository],
 			linearWorkspaces: {

@@ -63,7 +63,6 @@ describe("EdgeWorker - Version Tag Extraction", () => {
 		vi.spyOn(console, "warn").mockImplementation(() => {});
 
 		mockConfig = {
-			proxyUrl: "http://localhost:3000",
 			webhookPort: 3456,
 			jingbongHome: TEST_JINGBONG_HOME,
 			repositories: [

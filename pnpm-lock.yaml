@@ -41,25 +41,13 @@ importers:
       '@anthropic-ai/sdk':
         specifier: ^0.128.0
         version: 0.128.0(zod@4.6.7)
-      '@linear/sdk':
-        specifier: ^64.0.0
-        version: 64.0.0(encoding@0.1.13)
       dotenv:
         specifier: ^16.4.5
         version: 16.6.1
-      fs-extra:
-        specifier: ^11.3.2
-        version: 11.3.4
       jingbong-core:
         specifier: workspace:*
         version: link:../core
-      zod:
-        specifier: ^4.6.7
-        version: 4.6.7
     devDependencies:
-      '@types/fs-extra':
-        specifier: ^11.0.4
-        version: 11.0.4
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.39
@@ -189,9 +177,6 @@ importers:
       node-forge:
         specifier: https://codeload.github.com/digitalbazaar/forge/tar.gz/ceba34402e329f0365134f23fe19898756527d65
         version: https://codeload.github.com/digitalbazaar/forge/tar.gz/ceba34402e329f0365134f23fe19898756527d65
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
     devDependencies:
       '@types/node':
         specifier: ^20.0.0
@@ -314,9 +299,6 @@ importers:
       fastify:
         specifier: ^5.12.7
         version: 5.12.7
-      jingbong-claude-runner:
-        specifier: workspace:*
-        version: link:../packages/claude-runner
       jingbong-core:
         specifier: workspace:*
         version: link:../packages/core

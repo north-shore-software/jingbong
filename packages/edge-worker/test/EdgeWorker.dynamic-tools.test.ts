@@ -120,7 +120,6 @@ describe("EdgeWorker - Dynamic Tools Configuration", () => {
 
 		// Create mock configuration
 		mockConfig = {
-			proxyUrl: "http://localhost:3000",
 			jingbongHome: TEST_JINGBONG_HOME,
 			linearAllowedTools: ["Read", "Write", "Edit"],
 			repositories: [

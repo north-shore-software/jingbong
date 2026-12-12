@@ -6,23 +6,14 @@ import type { FastifyInstance } from "fastify";
 import type { InternalMessage } from "jingbong-core";
 
 /**
- * Verification mode for GitHub webhooks forwarded from CYHOST
- * - 'proxy': Use JINGBONG_API_KEY Bearer token for authentication (self-hosted)
- * - 'signature': Use x-hub-signature-256 GitHub HMAC-SHA256 signature verification (cloud)
- */
-export type GitHubVerificationMode = "proxy" | "signature";
-
-/**
  * Configuration for GitHubEventTransport
  */
 export interface GitHubEventTransportConfig {
 	/** Fastify server instance to mount routes on */
 	fastifyServer: FastifyInstance;
-	/** Verification mode: 'proxy' or 'signature' */
-	verificationMode: GitHubVerificationMode;
-	/** Secret for verification (JINGBONG_API_KEY for proxy, GITHUB_WEBHOOK_SECRET for signature) */
+	/** GitHub webhook signing secret (GITHUB_WEBHOOK_SECRET) */
 	secret: string;
-	/** Optional IP allowlist for webhook source validation (only used in signature mode) */
+	/** Optional IP allowlist for webhook source validation */
 	ipAllowlist?: readonly string[];
 }
 

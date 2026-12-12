@@ -121,7 +121,6 @@ rm -f /tmp/github-app-response.json
 printf 'GITHUB_WEBHOOK_SECRET=%s\n' "$GITHUB_WEBHOOK_SECRET" >> ~/.jingbong/.env
 printf 'GITHUB_APP_ID=%s\n' "$GITHUB_APP_ID" >> ~/.jingbong/.env
 printf 'GITHUB_BOT_USERNAME=%s\n' "$GITHUB_APP_SLUG" >> ~/.jingbong/.env
-grep -q '^JINGBONG_HOST_EXTERNAL=' ~/.jingbong/.env 2>/dev/null || printf 'JINGBONG_HOST_EXTERNAL=true\n' >> ~/.jingbong/.env
 
 echo "Saved GitHub App: ${GITHUB_APP_SLUG} (ID: ${GITHUB_APP_ID})"
 ```

@@ -32,7 +32,6 @@ describe("EdgeWorker - Native Attachments", () => {
 
 	beforeEach(() => {
 		mockConfig = {
-			proxyUrl: "http://localhost:3000",
 			jingbongHome: TEST_JINGBONG_HOME,
 			repositories: [
 				{

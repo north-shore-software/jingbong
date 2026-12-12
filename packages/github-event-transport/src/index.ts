@@ -53,6 +53,5 @@ export type {
 	GitHubRepository,
 	GitHubReview,
 	GitHubUser,
-	GitHubVerificationMode,
 	GitHubWebhookEvent,
 } from "./types.js";

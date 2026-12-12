@@ -24,18 +24,11 @@ export declare interface LinearEventTransport {
 }
 
 /**
- * LinearEventTransport - Handles Linear webhook event delivery
+ * LinearEventTransport - Handles direct Linear webhook delivery
  *
- * This class implements IAgentEventTransport to provide a platform-agnostic
- * interface for handling Linear webhooks with Linear-specific verification.
- *
- * It registers a POST /linear-webhook endpoint with a Fastify server, plus
- * a POST /webhook alias retained for backward compatibility (deprecated).
- * Incoming webhooks are verified using either:
- * 1. "direct" mode: Verifies Linear's webhook signature
- * 2. "proxy" mode: Verifies Bearer token authentication
- *
- * The class emits "event" events with AgentEvent (LinearWebhookPayload) data.
+ * Registers POST /linear-webhook (plus POST /webhook as a deprecated alias)
+ * on a Fastify server and verifies incoming webhooks using Linear's
+ * HMAC signature (`linear-signature` header).
  */
 export class LinearEventTransport
 	extends EventEmitter
@@ -58,8 +51,7 @@ export class LinearEventTransport
 		this.messageTranslator = new LinearMessageTranslator();
 		this.translationContext = translationContext ?? {};
 
-		// Initialize Linear webhook client for direct mode
-		if (config.verificationMode === "direct") {
+		if (config.secret) {
 			this.linearWebhookClient = new LinearWebhookClient(config.secret);
 		}
 	}
@@ -82,12 +74,7 @@ export class LinearEventTransport
 			reply: FastifyReply,
 		): Promise<void> => {
 			try {
-				// Verify based on mode
-				if (this.config.verificationMode === "direct") {
-					await this.handleDirectWebhook(request, reply);
-				} else {
-					await this.handleProxyWebhook(request, reply);
-				}
+				await this.handleWebhook(request, reply);
 			} catch (error) {
 				const err = new Error("Webhook error");
 				if (error instanceof Error) {
@@ -118,19 +105,19 @@ export class LinearEventTransport
 		);
 
 		this.logger.info(
-			`Registered POST /linear-webhook endpoint (${this.config.verificationMode} mode); POST /webhook retained as deprecated alias`,
+			"Registered POST /linear-webhook endpoint; POST /webhook retained as deprecated alias",
 		);
 	}
 
 	/**
-	 * Handle webhook in direct mode using Linear's signature verification
+	 * Verify Linear webhook signature and emit the payload
 	 */
-	private async handleDirectWebhook(
+	private async handleWebhook(
 		request: FastifyRequest,
 		reply: FastifyReply,
 	): Promise<void> {
 		if (!this.linearWebhookClient) {
-			reply.code(500).send({ error: "Linear webhook client not initialized" });
+			reply.code(401).send({ error: "Linear webhook secret not configured" });
 			return;
 		}
 
@@ -147,7 +134,6 @@ export class LinearEventTransport
 			return;
 		}
 
-		// Get Linear signature from headers
 		const signature = request.headers["linear-signature"] as string;
 		if (!signature) {
 			reply.code(401).send({ error: "Missing linear-signature header" });
@@ -171,63 +157,17 @@ export class LinearEventTransport
 
 			const payload = request.body as LinearWebhookPayload;
 
-			// Emit "event" for legacy IAgentEventTransport compatibility
 			this.emit("event", payload);
-
-			// Emit "message" with translated internal message
 			this.emitMessage(payload);
 
-			// Send success response
 			reply.code(200).send({ success: true });
 		} catch (error) {
-			const err = new Error("Direct webhook verification failed");
+			const err = new Error("Linear webhook verification failed");
 			if (error instanceof Error) {
 				err.cause = error;
 			}
-			this.logger.error("Direct webhook verification failed", err);
+			this.logger.error("Linear webhook verification failed", err);
 			reply.code(401).send({ error: "Invalid webhook signature" });
-		}
-	}
-
-	/**
-	 * Handle webhook in proxy mode using Bearer token authentication
-	 */
-	private async handleProxyWebhook(
-		request: FastifyRequest,
-		reply: FastifyReply,
-	): Promise<void> {
-		// Get Authorization header
-		const authHeader = request.headers.authorization;
-		if (!authHeader) {
-			reply.code(401).send({ error: "Missing Authorization header" });
-			return;
-		}
-
-		// Verify Bearer token
-		const expectedAuth = `Bearer ${this.config.secret}`;
-		if (authHeader !== expectedAuth) {
-			reply.code(401).send({ error: "Invalid authorization token" });
-			return;
-		}
-
-		try {
-			const payload = request.body as LinearWebhookPayload;
-
-			// Emit "event" for legacy IAgentEventTransport compatibility
-			this.emit("event", payload);
-
-			// Emit "message" with translated internal message
-			this.emitMessage(payload);
-
-			// Send success response
-			reply.code(200).send({ success: true });
-		} catch (error) {
-			const err = new Error("Proxy webhook processing failed");
-			if (error instanceof Error) {
-				err.cause = error;
-			}
-			this.logger.error("Proxy webhook processing failed", err);
-			reply.code(500).send({ error: "Failed to process webhook" });
 		}
 	}
 

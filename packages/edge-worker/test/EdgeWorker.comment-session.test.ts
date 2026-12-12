@@ -50,7 +50,6 @@ describe("EdgeWorker comment sessions (Phase 2)", () => {
 				stop: vi.fn().mockResolvedValue(undefined),
 				getFastifyInstance: vi.fn().mockReturnValue({ post: vi.fn() }),
 				getWebhookUrl: vi.fn().mockReturnValue("http://localhost:3456/webhook"),
-				registerOAuthCallbackHandler: vi.fn(),
 			};
 		} as any);
 

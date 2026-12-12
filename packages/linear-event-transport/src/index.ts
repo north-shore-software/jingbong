@@ -8,5 +8,4 @@ export { LinearMessageTranslator } from "./LinearMessageTranslator.js";
 export type {
 	LinearEventTransportConfig,
 	LinearEventTransportEvents,
-	VerificationMode,
 } from "./types.js";

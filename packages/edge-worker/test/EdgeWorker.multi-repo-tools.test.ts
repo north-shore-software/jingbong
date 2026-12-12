@@ -145,7 +145,6 @@ describe("EdgeWorker - Multi-Repo Tool Authorization", () => {
 		vi.spyOn(console, "warn").mockImplementation(() => {});
 
 		mockConfig = {
-			proxyUrl: "http://localhost:3000",
 			jingbongHome: TEST_JINGBONG_HOME,
 			linearAllowedTools: ["Read", "Write", "Edit"],
 			repositories: [

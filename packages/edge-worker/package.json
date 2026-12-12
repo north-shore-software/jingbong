@@ -1,7 +1,7 @@
 {
 	"name": "jingbong-edge-worker",
 	"version": "1.0.1",
-	"description": "Unified edge worker for processing Linear issues with Claude",
+	"description": "Unified edge worker for processing Linear issues and GitHub PRs",
 	"repository": {
 		"type": "git",
 		"url": "git+https://github.com/north-shore-software/jingbong.git",
@@ -41,8 +41,7 @@
 		"fastify-mcp": "^2.1.0",
 		"file-type": "^21.3.2",
 		"ignore": "^7.0.5",
-		"node-forge": "https://codeload.github.com/digitalbazaar/forge/tar.gz/ceba34402e329f0365134f23fe19898756527d65",
-		"zod": "4.6.7"
+		"node-forge": "https://codeload.github.com/digitalbazaar/forge/tar.gz/ceba34402e329f0365134f23fe19898756527d65"
 	},
 	"devDependencies": {
 		"@types/node": "^20.0.0",

@@ -328,12 +328,12 @@ export function createJingbongToolsServer(
 		"linear_get_child_issues",
 		{
 			description:
-				"Get all child issues (sub-issues) for a given Linear issue. Takes an issue identifier like 'CYHOST-91' and returns a list of child issue ids and their titles.",
+				"Get all child issues (sub-issues) for a given Linear issue. Takes an issue identifier like 'ENG-91' and returns a list of child issue ids and their titles.",
 			inputSchema: {
 				issueId: z
 					.string()
 					.describe(
-						"The ID or identifier of the parent issue (e.g., 'CYHOST-91' or UUID)",
+						"The ID or identifier of the parent issue (e.g., 'ENG-91' or UUID)",
 					),
 				limit: z
 					.number()

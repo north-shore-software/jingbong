@@ -23,7 +23,6 @@ import type {
 	AgentRunnerConfig,
 	AgentSessionCreatedWebhook,
 	BaseBranchResolution,
-	ContentUpdateMessage,
 	EdgeWorkerConfig,
 	GuidanceRule,
 	IAgentRunner,
@@ -39,28 +38,16 @@ import type {
 	RepositoryConfig,
 	RunnerType,
 	SerializableEdgeWorkerState,
-	SessionStartMessage,
-	StopSignalMessage,
-	UnassignMessage,
-	UserPromptMessage,
 	Webhook,
 	WebhookAgentSession,
 } from "jingbong-core";
 import {
 	AgentActivityContentType,
 	createLogger,
-	isContentUpdateMessage,
-	isIssueAssignedWebhook,
-	isIssueCommentMentionWebhook,
 	isIssueDeletedWebhook,
-	isIssueNewCommentWebhook,
 	isIssueStateChangeMessage,
 	isIssueStateChangeWebhook,
 	isIssueTitleOrDescriptionUpdateWebhook,
-	isSessionStartMessage,
-	isStopSignalMessage,
-	isUnassignMessage,
-	isUserPromptMessage,
 	PersistenceManager,
 	requireLinearWorkspaceId,
 	resolvePath,
@@ -658,24 +645,15 @@ export class EdgeWorker extends EventEmitter {
 	 * Initialize and register components (routes) before server starts
 	 */
 	private async initializeComponents(): Promise<void> {
-		// 1. Linear event transport
-		const useDirectWebhooks =
-			process.env.LINEAR_DIRECT_WEBHOOKS?.toLowerCase() === "true";
-		const verificationMode = useDirectWebhooks ? "direct" : "proxy";
-
-		// Get appropriate secret based on mode
-		const secret = useDirectWebhooks
-			? process.env.LINEAR_WEBHOOK_SECRET || ""
-			: process.env.JINGBONG_API_KEY || "";
+		// 1. Linear event transport (direct Linear webhook signature verification)
+		const secret = process.env.LINEAR_WEBHOOK_SECRET || "";
 
 		this.linearEventTransport = new LinearEventTransport({
 			fastifyServer: this.sharedApplicationServer.getFastifyInstance(),
-			verificationMode,
 			secret,
-			ipAllowlist:
-				verificationMode === "direct" && this.webhookIpValidator.isEnabled()
-					? this.webhookIpValidator.getAllowlist("linear")
-					: undefined,
+			ipAllowlist: this.webhookIpValidator.isEnabled()
+				? this.webhookIpValidator.getAllowlist("linear")
+				: undefined,
 		});
 
 		// Listen for legacy webhook events (deprecated, kept for backward compatibility)
@@ -697,9 +675,7 @@ export class EdgeWorker extends EventEmitter {
 		// Register the /linear-webhook endpoint (with /webhook retained as a deprecated alias)
 		this.linearEventTransport.register();
 
-		this.logger.info(
-			`✅ Linear event transport registered (${verificationMode} mode)`,
-		);
+		this.logger.info("✅ Linear event transport registered");
 		this.logger.info(
 			`   Webhook endpoint: ${this.sharedApplicationServer.getWebhookUrl()}`,
 		);
@@ -752,34 +728,18 @@ export class EdgeWorker extends EventEmitter {
 	}
 
 	/**
-	 * Register the GitHub event transport for receiving forwarded GitHub webhooks from CYHOST.
-	 * This creates a /github-webhook endpoint that handles @cyrusagent mentions on GitHub PRs.
+	 * Register the GitHub event transport for receiving direct GitHub webhooks.
+	 * Creates POST /github-webhook for PR comment/review @mentions and branch pushes.
 	 */
 	private registerGitHubEventTransport(): void {
-		// Use direct GitHub signature verification only when BOTH:
-		// 1. GITHUB_WEBHOOK_SECRET is set (we have the secret to verify)
-		// 2. JINGBONG_HOST_EXTERNAL is true (self-hosted: GitHub sends directly to us)
-		// On cloud droplets, CYHOST forwards webhooks with Bearer token auth
-		// (it verifies the GitHub signature itself and doesn't forward the headers).
-		const isExternalHost =
-			process.env.JINGBONG_HOST_EXTERNAL?.toLowerCase().trim() === "true";
-		const hasGithubWebhookSecret =
-			process.env.GITHUB_WEBHOOK_SECRET != null &&
-			process.env.GITHUB_WEBHOOK_SECRET !== "";
-		const useSignatureVerification = isExternalHost && hasGithubWebhookSecret;
-		const verificationMode = useSignatureVerification ? "signature" : "proxy";
-		const secret = useSignatureVerification
-			? process.env.GITHUB_WEBHOOK_SECRET!
-			: process.env.JINGBONG_API_KEY || "";
+		const secret = process.env.GITHUB_WEBHOOK_SECRET || "";
 
 		this.gitHubEventTransport = new GitHubEventTransport({
 			fastifyServer: this.sharedApplicationServer.getFastifyInstance(),
-			verificationMode,
 			secret,
-			ipAllowlist:
-				useSignatureVerification && this.webhookIpValidator.isEnabled()
-					? this.webhookIpValidator.getAllowlist("github")
-					: undefined,
+			ipAllowlist: this.webhookIpValidator.isEnabled()
+				? this.webhookIpValidator.getAllowlist("github")
+				: undefined,
 		});
 
 		// Listen for legacy GitHub webhook events (deprecated, kept for backward compatibility)
@@ -834,9 +794,7 @@ export class EdgeWorker extends EventEmitter {
 			);
 		}
 
-		this.logger.info(
-			`GitHub event transport registered (${verificationMode} mode)`,
-		);
+		this.logger.info("GitHub event transport registered");
 		this.logger.info("Webhook endpoint: POST /github-webhook");
 	}
 
@@ -2353,9 +2311,6 @@ ${modeInstructions.join("\n")}`;
 			// Route remaining Linear webhooks. Linear agent-session delegation/prompt
 			// webhooks are not used in Jingbong (all Linear interaction is via comments).
 			if (
-				isIssueAssignedWebhook(webhook) ||
-				isIssueCommentMentionWebhook(webhook) ||
-				isIssueNewCommentWebhook(webhook) ||
 				isIssueStateChangeWebhook(webhook) ||
 				isIssueDeletedWebhook(webhook)
 			) {
@@ -2414,28 +2369,8 @@ ${modeInstructions.join("\n")}`;
 		}
 
 		try {
-			// Route to specific message handlers based on action type
-			if (isSessionStartMessage(message)) {
-				await this.handleSessionStartMessage(message);
-			} else if (isUserPromptMessage(message)) {
-				await this.handleUserPromptMessage(message);
-			} else if (isStopSignalMessage(message)) {
-				await this.handleStopSignalMessage(message);
-			} else if (isContentUpdateMessage(message)) {
-				await this.handleContentUpdateMessage(message);
-			} else if (isUnassignMessage(message)) {
-				await this.handleUnassignMessage(message);
-			} else if (isIssueStateChangeMessage(message)) {
+			if (isIssueStateChangeMessage(message)) {
 				await this.handleIssueStateChangeMessage(message);
-			} else {
-				// This branch should never be reached due to exhaustive type checking
-				// If it is reached, log the unexpected message for debugging
-				if (process.env.JINGBONG_WEBHOOK_DEBUG === "true") {
-					const unexpectedMessage = message as InternalMessage;
-					this.logger.debug(
-						`Unhandled message action: ${unexpectedMessage.action}`,
-					);
-				}
 			}
 		} catch (error) {
 			this.logger.error(
@@ -2444,89 +2379,6 @@ ${modeInstructions.join("\n")}`;
 			);
 			// Don't re-throw message processing errors to prevent application crashes
 		}
-	}
-
-	/**
-	 * Handle session start message (unified handler for session creation).
-	 *
-	 * This is a placeholder that logs the message for now.
-	 * TODO: Migrate logic from handleAgentSessionCreatedWebhook and handleGitHubWebhook.
-	 */
-	private async handleSessionStartMessage(
-		message: SessionStartMessage,
-	): Promise<void> {
-		this.logger.debug(
-			`[MessageBus] Session start: ${message.workItemIdentifier} from ${message.source}`,
-		);
-		// TODO: Implement unified session start handling
-		// For now, the legacy handlers (handleAgentSessionCreatedWebhook, handleGitHubWebhook)
-		// continue to process the actual session creation via the 'event' emitter.
-	}
-
-	/**
-	 * Handle user prompt message (unified handler for mid-session prompts).
-	 *
-	 * This is a placeholder that logs the message for now.
-	 * TODO: Migrate logic from handleUserPromptedAgentActivity (branch 3).
-	 */
-	private async handleUserPromptMessage(
-		message: UserPromptMessage,
-	): Promise<void> {
-		this.logger.debug(
-			`[MessageBus] User prompt: ${message.workItemIdentifier} from ${message.source}`,
-		);
-		// TODO: Implement unified user prompt handling
-		// For now, the legacy handler (handleUserPromptedAgentActivity)
-		// continues to process the actual prompt via the 'event' emitter.
-	}
-
-	/**
-	 * Handle stop signal message (unified handler for session termination).
-	 *
-	 * This is a placeholder that logs the message for now.
-	 * TODO: Migrate logic from handleUserPromptedAgentActivity (branch 1).
-	 */
-	private async handleStopSignalMessage(
-		message: StopSignalMessage,
-	): Promise<void> {
-		this.logger.debug(
-			`[MessageBus] Stop signal: ${message.workItemIdentifier} from ${message.source}`,
-		);
-		// TODO: Implement unified stop signal handling
-		// For now, the legacy handler (handleUserPromptedAgentActivity)
-		// continues to process the actual stop via the 'event' emitter.
-	}
-
-	/**
-	 * Handle content update message (unified handler for issue/PR content changes).
-	 *
-	 * This is a placeholder that logs the message for now.
-	 * TODO: Migrate logic from handleIssueContentUpdate.
-	 */
-	private async handleContentUpdateMessage(
-		message: ContentUpdateMessage,
-	): Promise<void> {
-		this.logger.debug(
-			`[MessageBus] Content update: ${message.workItemIdentifier} from ${message.source}`,
-		);
-		// TODO: Implement unified content update handling
-		// For now, the legacy handler (handleIssueContentUpdate)
-		// continues to process the actual update via the 'event' emitter.
-	}
-
-	/**
-	 * Handle unassign message (unified handler for task unassignment).
-	 *
-	 * This is a placeholder that logs the message for now.
-	 * TODO: Migrate logic from handleIssueUnassignedWebhook.
-	 */
-	private async handleUnassignMessage(message: UnassignMessage): Promise<void> {
-		this.logger.debug(
-			`[MessageBus] Unassign: ${message.workItemIdentifier} from ${message.source}`,
-		);
-		// TODO: Implement unified unassign handling
-		// For now, the legacy handler (handleIssueUnassignedWebhook)
-		// continues to process the actual unassignment via the 'event' emitter.
 	}
 
 	/**
@@ -3811,34 +3663,10 @@ ${modeInstructions.join("\n")}`;
 	}
 
 	/**
-	 * Start OAuth flow using the shared application server
-	 */
-	async startOAuthFlow(proxyUrl?: string): Promise<{
-		linearToken: string;
-		linearWorkspaceId: string;
-		linearWorkspaceName: string;
-	}> {
-		const oauthProxyUrl = proxyUrl || this.config.proxyUrl;
-		if (!oauthProxyUrl) {
-			throw new Error(
-				"No OAuth proxy configured. Use `jingbong self-auth-linear` instead.",
-			);
-		}
-		return this.sharedApplicationServer.startOAuthFlow(oauthProxyUrl);
-	}
-
-	/**
 	 * Get the server port
 	 */
 	getServerPort(): number {
 		return this.config.serverPort || this.config.webhookPort || 3456;
-	}
-
-	/**
-	 * Get the OAuth callback URL
-	 */
-	getOAuthCallbackUrl(): string {
-		return this.sharedApplicationServer.getOAuthCallbackUrl();
 	}
 
 	/**

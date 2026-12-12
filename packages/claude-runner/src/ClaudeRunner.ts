@@ -78,29 +78,13 @@ function serializeQueryOptionsReplacer(_key: string, value: unknown): unknown {
 }
 
 /**
- * Build a Sentry-safe projection of the resolved Claude query options.
+ * Build a secret-safe projection of the resolved Claude query options for
+ * structured INFO logging.
  *
- * Why not just stringify the full object: Sentry's server-side data scrubbing
- * pattern-matches the entire string value of an attribute. If any substring
- * looks token-shaped (e.g. nested env vars, MCP server header values, system
- * prompts that mention auth/token/password keywords), Sentry replaces the
- * whole `options` field with `[Filtered]` — costing the entire diagnostic
- * payload, not just the offending substring.
- *
- * The projection drops everything that ever holds opaque secrets or
- * unbounded prose (env, mcpServers' inner config, the prompt, system prompt
- * append text, hook scripts, additionalEnv) and keeps only the configuration
- * surface useful for triaging "what was Claude invoked with":
- *   - model / fallbackModel / maxTurns / outputFormat
- *   - system prompt SHAPE (type/preset/has-append) — not the text
- *   - tool allowlist/denylist (counts + first 50 entries)
- *   - resumeSessionId, workingDirectory, additionalDirectories
- *   - mcpServer NAMES only
- *   - presence flags for hooks/plugins/canUseTool/sandbox
- *   - env KEY NAMES only (no values)
- *
- * Local DEBUG logging still emits the full untruncated JSON so on-machine
- * troubleshooting is unaffected.
+ * Drops fields that carry secrets or unbounded prose (env values, MCP server
+ * headers/config, prompt text, system prompt append text, hook scripts) and
+ * keeps only the configuration surface useful for triaging how Claude was
+ * invoked. Local DEBUG logging still emits the full serialized JSON.
  */
 type SanitizedQueryOptions = Record<string, unknown>;
 
@@ -201,12 +185,7 @@ function buildSanitizedQueryOptions(
 }
 
 /**
- * Flatten the sanitized query options into a set of primitive Sentry Logs
- * attributes. Sentry attribute values must be primitives, so arrays and
- * nested objects are joined into newline-separated strings (preview values
- * are already bounded). Each top-level datum gets its own attribute key so a
- * stray match in any one field can't filter the whole payload — and short
- * scalar values rarely trip Sentry's pattern matchers in the first place.
+ * Flatten the sanitized query options into primitive log event attributes.
  */
 function flattenSanitizedQueryOptions(
 	sanitized: SanitizedQueryOptions,
@@ -706,9 +685,6 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 					...(this.config.resumeSessionId && {
 						resume: this.config.resumeSessionId,
 					}),
-					...(this.config.sessionStore && {
-						sessionStore: this.config.sessionStore,
-					}),
 					...(this.config.autoMemoryDirectory && {
 						settings: {
 							autoMemoryDirectory: this.config.autoMemoryDirectory,
@@ -739,9 +715,7 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 				},
 			};
 
-			// Local DEBUG console keeps the full untruncated payload — useful
-			// when troubleshooting on the host machine where secrets aren't an
-			// issue.
+			// Local DEBUG console keeps the full untruncated payload for on-host troubleshooting.
 			if (isDebugLogging) {
 				const serializedQueryOptions = JSON.stringify(
 					queryOptions,
@@ -750,14 +724,7 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 				);
 				this.logger.debug(`Claude query options: ${serializedQueryOptions}`);
 			}
-			// What ships to Sentry is a flattened set of primitive attributes,
-			// not a single nested-JSON string. A long JSON value attached
-			// under a single key (we tried `options`) gets pattern-matched by
-			// Sentry's server-side scrubber and replaced with `[Filtered]`,
-			// wiping the entire diagnostic payload. Sending each datum as its
-			// own short, primitive attribute avoids that — short non-credential
-			// values don't trip the matcher, and a per-key filter (if it ever
-			// fires) only loses one attribute, not the whole payload.
+			// Emit a flattened, secret-safe summary at INFO level.
 			const flat = flattenSanitizedQueryOptions(
 				buildSanitizedQueryOptions(queryOptions),
 			);

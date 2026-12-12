@@ -167,7 +167,6 @@ describe("EdgeWorker - Issue Update Session Delivery (CYPACK-954)", () => {
 				stop: vi.fn().mockResolvedValue(undefined),
 				getFastifyInstance: vi.fn().mockReturnValue({ post: vi.fn() }),
 				getWebhookUrl: vi.fn().mockReturnValue("http://localhost:3456/webhook"),
-				registerOAuthCallbackHandler: vi.fn(),
 			};
 		} as any);
 
@@ -191,7 +190,6 @@ describe("EdgeWorker - Issue Update Session Delivery (CYPACK-954)", () => {
 		} as any);
 
 		mockConfig = {
-			proxyUrl: "http://localhost:3000",
 			jingbongHome: TEST_JINGBONG_HOME,
 			repositories: [mockRepository],
 			linearWorkspaces: {

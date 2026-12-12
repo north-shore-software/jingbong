@@ -310,7 +310,7 @@ export function buildBuildSkillPrompt({
 		"- Follow each repository's own conventions and instructions (AGENTS.md, CLAUDE.md, CONTRIBUTING.md, README).",
 		"- Where the description is unclear or leaves something open, make a reasonable choice, carry on, and list it as an assumption. Don't stop to ask.",
 		"- In each repository you changed, run its tests, lint/typecheck and build (whatever it has). Install dependencies first if they are needed, with the lockfile's tool (for example `pnpm install --frozen-lockfile`, `npm ci`). Fix what fails. If something still fails, or could not be run, report it.",
-		"- Do not commit, push, create or switch branches, or change git config. Leave your changes in the working tree; Cyrus commits them and opens one pull request per changed repository.",
+		"- Do not commit, push, create or switch branches, or change git config. Leave your changes in the working tree; Jingbong commits them and opens one pull request per changed repository.",
 		...(publicRepos.length > 0 && privateRepos.length > 0
 			? [
 					`- PUBLIC repositories (${publicRepos.map((c) => c.repo.name).join(", ")}) are visible to anyone. Nothing written into them — code, comments, docs, tests — and nothing you write for their entries below may mention the private repositories (${privateRepos.map((c) => c.repo.name).join(", ")}): not their names, URLs, paths or contents.`,

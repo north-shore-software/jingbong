@@ -65,19 +65,15 @@ printf 'JINGBONG_BASE_URL=%s\n' "<https://your-tunnel-url>" >> ~/.jingbong/.env
 
 ## Step 4: Write Common Server Settings
 
-Add these defaults to `~/.jingbong/.env` if not already present:
+Add the server port to `~/.jingbong/.env` if not already present:
 
 ```bash
 grep -q '^JINGBONG_SERVER_PORT=' ~/.jingbong/.env 2>/dev/null || printf 'JINGBONG_SERVER_PORT=3456\n' >> ~/.jingbong/.env
-grep -q '^LINEAR_DIRECT_WEBHOOKS=' ~/.jingbong/.env 2>/dev/null || printf 'LINEAR_DIRECT_WEBHOOKS=true\n' >> ~/.jingbong/.env
-grep -q '^JINGBONG_HOST_EXTERNAL=' ~/.jingbong/.env 2>/dev/null || printf 'JINGBONG_HOST_EXTERNAL=true\n' >> ~/.jingbong/.env
 ```
 
-- `LINEAR_DIRECT_WEBHOOKS=true` enables direct Linear webhook signature verification.
-- `JINGBONG_HOST_EXTERNAL=true` enables direct GitHub webhook signature verification.
+If Jingbong needs to listen on all network interfaces (`0.0.0.0`) instead of `localhost` (for example, inside a container or behind a remote reverse proxy), also set `JINGBONG_HOST_EXTERNAL=true`.
 
 ## Completion
 
 > ✓ Webhook endpoint configured: `<JINGBONG_BASE_URL>`
 > ✓ Server port: 3456
-> ✓ Direct Linear & GitHub webhook verification enabled

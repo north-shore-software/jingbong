@@ -1,4 +1,3 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { CloudflareTunnelClient } from "jingbong-cloudflare-tunnel-client";
 import { createLogger, type ILogger } from "jingbong-core";
@@ -7,48 +6,12 @@ const ROBOTS_TXT = "User-agent: *\nDisallow: /\n";
 const ROBOTS_HEADER = "noindex, nofollow";
 
 /**
- * OAuth callback state for tracking flows
- */
-export interface OAuthCallback {
-	resolve: (credentials: {
-		linearToken: string;
-		linearWorkspaceId: string;
-		linearWorkspaceName: string;
-	}) => void;
-	reject: (error: Error) => void;
-	id: string;
-}
-
-/**
- * Approval callback state for tracking approval workflows
- */
-export interface ApprovalCallback {
-	resolve: (approved: boolean, feedback?: string) => void;
-	reject: (error: Error) => void;
-	sessionId: string;
-	createdAt: number;
-}
-
-/**
- * Shared application server that handles both webhooks and OAuth callbacks on a single port
- * Consolidates functionality from SharedWebhookServer and CLI OAuth server
+ * Shared application server that hosts Jingbong's HTTP endpoints
+ * (webhooks, jingbong-tools MCP, /status, /version) on a single port
+ * and optionally starts a built-in Cloudflare Tunnel.
  */
 export class SharedApplicationServer {
 	private app: FastifyInstance | null = null;
-	private webhookHandlers = new Map<
-		string,
-		{
-			secret: string;
-			handler: (body: string, signature: string, timestamp?: string) => boolean;
-		}
-	>();
-	// Legacy handlers for direct Linear webhook registration (deprecated)
-	private linearWebhookHandlers = new Map<
-		string,
-		(req: IncomingMessage, res: ServerResponse) => Promise<void>
-	>();
-	private oauthCallbacks = new Map<string, OAuthCallback>();
-	private pendingApprovals = new Map<string, ApprovalCallback>();
 	private port: number;
 	private host: string;
 	private isListening = false;
@@ -74,7 +37,7 @@ export class SharedApplicationServer {
 	 */
 	initializeFastify(): void {
 		if (this.app) {
-			return; // Already initialized
+			return;
 		}
 
 		this.app = Fastify({
@@ -94,10 +57,9 @@ export class SharedApplicationServer {
 				.send(ROBOTS_TXT);
 		});
 
-		// Preserve raw request body for webhook signature verification (GitHub HMAC-SHA256).
+		// Preserve raw request body for webhook signature verification (Linear / GitHub HMAC-SHA256).
 		// Fastify's default JSON parser discards the raw bytes, but signature checks need
-		// the exact payload GitHub sent. This replaces the default parser with one that
-		// stashes the raw string on `request.rawBody` before parsing.
+		// the exact payload received. This stashes the raw string on `request.rawBody` before parsing.
 		this.app.addContentTypeParser(
 			"application/json",
 			{ parseAs: "string" },
@@ -121,10 +83,9 @@ export class SharedApplicationServer {
 	 */
 	async start(): Promise<void> {
 		if (this.isListening) {
-			return; // Already listening
+			return;
 		}
 
-		// Initialize Fastify if not already done
 		this.initializeFastify();
 
 		try {
@@ -161,7 +122,6 @@ export class SharedApplicationServer {
 				this.port,
 			);
 
-			// Listen for connection events (Cloudflare establishes 4 connections per tunnel)
 			this.tunnelClient.on("connected", () => {
 				connectionCount++;
 				this.logger.info(
@@ -174,33 +134,28 @@ export class SharedApplicationServer {
 				}
 			});
 
-			// Listen for ready event to get tunnel URL
 			this.tunnelClient.on("ready", (tunnelUrl: string) => {
 				this.logger.info(`Cloudflare tunnel URL: ${tunnelUrl}`);
 			});
 
-			// Listen for error events
 			this.tunnelClient.on("error", (error: Error) => {
 				this.logger.error("Cloudflare tunnel error:", error);
 				reject(error);
 			});
 
-			// Listen for disconnect events
 			this.tunnelClient.on("disconnect", (reason: string) => {
 				this.logger.info(`Cloudflare tunnel disconnected: ${reason}`);
 			});
 
-			// Start the tunnel
 			this.tunnelClient.startTunnel().catch(reject);
 
 			// Timeout after 120 seconds (slow DNS resolvers can delay cloudflared
-			// connection registration past 30s, e.g. on cloud Macs with dead
-			// IPv6 nameservers ahead of the working resolver)
+			// connection registration past 30s)
 			setTimeout(() => {
 				if (connectionCount < requiredConnections) {
 					reject(
 						new Error(
-							`Timeout waiting for Cloudflare tunnel (${connectionCount}/${requiredConnections} connections). This is usually caused by firewall/VPN/proxy blocking cloudflared. See troubleshooting: https://github.com/ceedaragents/cyrus/blob/main/docs/CLOUDFLARE_TUNNEL.md#troubleshooting`,
+							`Timeout waiting for Cloudflare tunnel (${connectionCount}/${requiredConnections} connections). Check firewall, VPN, or DNS settings blocking cloudflared.`,
 						),
 					);
 				}
@@ -212,16 +167,6 @@ export class SharedApplicationServer {
 	 * Stop the shared application server
 	 */
 	async stop(): Promise<void> {
-		// Reject all pending approvals before shutdown
-		for (const [sessionId, approval] of this.pendingApprovals) {
-			approval.reject(new Error("Server shutting down"));
-			this.logger.debug(
-				`Rejected pending approval for session ${sessionId} due to shutdown`,
-			);
-		}
-		this.pendingApprovals.clear();
-
-		// Stop Cloudflare tunnel if running
 		if (this.tunnelClient) {
 			this.tunnelClient.disconnect();
 			this.tunnelClient = null;
@@ -252,153 +197,9 @@ export class SharedApplicationServer {
 	}
 
 	/**
-	 * Register a webhook handler for a specific token (LEGACY - deprecated)
-	 * Supports two signatures:
-	 * 1. For ndjson-client: (token, secret, handler)
-	 * 2. For legacy direct registration: (token, handler) where handler takes (req, res)
-	 *
-	 * NOTE: New code should use LinearEventTransport which registers routes directly with Fastify
-	 */
-	registerWebhookHandler(
-		token: string,
-		secretOrHandler:
-			| string
-			| ((req: IncomingMessage, res: ServerResponse) => Promise<void>),
-		handler?: (body: string, signature: string, timestamp?: string) => boolean,
-	): void {
-		if (typeof secretOrHandler === "string" && handler) {
-			// ndjson-client style registration
-			this.webhookHandlers.set(token, { secret: secretOrHandler, handler });
-			this.logger.debug(
-				`Registered webhook handler (proxy-style) for token ending in ...${token.slice(-4)}`,
-			);
-		} else if (typeof secretOrHandler === "function") {
-			// Legacy direct registration
-			this.linearWebhookHandlers.set(token, secretOrHandler);
-			this.logger.debug(
-				`Registered webhook handler (legacy direct-style) for token ending in ...${token.slice(-4)}`,
-			);
-		} else {
-			throw new Error("Invalid webhook handler registration parameters");
-		}
-	}
-
-	/**
-	 * Unregister a webhook handler
-	 */
-	unregisterWebhookHandler(token: string): void {
-		const hadProxyHandler = this.webhookHandlers.delete(token);
-		const hadDirectHandler = this.linearWebhookHandlers.delete(token);
-		if (hadProxyHandler || hadDirectHandler) {
-			this.logger.debug(
-				`Unregistered webhook handler for token ending in ...${token.slice(-4)}`,
-			);
-		}
-	}
-
-	/**
-	 * Start OAuth flow and return promise that resolves when callback is received
-	 */
-	async startOAuthFlow(proxyUrl: string): Promise<{
-		linearToken: string;
-		linearWorkspaceId: string;
-		linearWorkspaceName: string;
-	}> {
-		return new Promise<{
-			linearToken: string;
-			linearWorkspaceId: string;
-			linearWorkspaceName: string;
-		}>((resolve, reject) => {
-			// Generate unique ID for this flow
-			const flowId = Date.now().toString();
-
-			// Store callback for this flow
-			this.oauthCallbacks.set(flowId, { resolve, reject, id: flowId });
-
-			// Check if we should use direct Linear OAuth (when self-hosting)
-			const isExternalHost =
-				process.env.JINGBONG_HOST_EXTERNAL?.toLowerCase().trim() === "true";
-			const useDirectOAuth = isExternalHost && process.env.LINEAR_CLIENT_ID;
-
-			const callbackBaseUrl = `http://${this.host}:${this.port}`;
-			let authUrl: string;
-
-			if (useDirectOAuth) {
-				// Use local OAuth authorize endpoint
-				authUrl = `${callbackBaseUrl}/oauth/authorize?callback=${encodeURIComponent(`${callbackBaseUrl}/callback`)}`;
-				this.logger.info(
-					`Using direct OAuth mode (JINGBONG_HOST_EXTERNAL=true)`,
-				);
-			} else {
-				// Use proxy OAuth endpoint
-				authUrl = `${proxyUrl}/oauth/authorize?callback=${encodeURIComponent(`${callbackBaseUrl}/callback`)}`;
-			}
-
-			this.logger.info(`Opening your browser to authorize with Linear...`);
-			this.logger.info(`If the browser doesn't open, visit: ${authUrl}`);
-
-			// Timeout after 5 minutes
-			setTimeout(
-				() => {
-					if (this.oauthCallbacks.has(flowId)) {
-						this.oauthCallbacks.delete(flowId);
-						reject(new Error("OAuth timeout"));
-					}
-				},
-				5 * 60 * 1000,
-			);
-		});
-	}
-
-	/**
-	 * Get the webhook URL
+	 * Get the Linear webhook URL
 	 */
 	getWebhookUrl(): string {
 		return `http://${this.host}:${this.port}/linear-webhook`;
-	}
-
-	/**
-	 * Get the OAuth callback URL for registration with proxy
-	 */
-	getOAuthCallbackUrl(): string {
-		return `http://${this.host}:${this.port}/callback`;
-	}
-
-	/**
-	 * Register an approval request and get approval URL
-	 */
-	registerApprovalRequest(sessionId: string): {
-		promise: Promise<{ approved: boolean; feedback?: string }>;
-		url: string;
-	} {
-		// Clean up expired approvals (older than 30 minutes)
-		const now = Date.now();
-		for (const [key, approval] of this.pendingApprovals) {
-			if (now - approval.createdAt > 30 * 60 * 1000) {
-				approval.reject(new Error("Approval request expired"));
-				this.pendingApprovals.delete(key);
-			}
-		}
-
-		// Create promise for this approval request
-		const promise = new Promise<{ approved: boolean; feedback?: string }>(
-			(resolve, reject) => {
-				this.pendingApprovals.set(sessionId, {
-					resolve: (approved, feedback) => resolve({ approved, feedback }),
-					reject,
-					sessionId,
-					createdAt: now,
-				});
-			},
-		);
-
-		// Generate approval URL
-		const url = `http://${this.host}:${this.port}/approval?session=${encodeURIComponent(sessionId)}`;
-
-		this.logger.debug(
-			`Registered approval request for session ${sessionId}: ${url}`,
-		);
-
-		return { promise, url };
 	}
 }

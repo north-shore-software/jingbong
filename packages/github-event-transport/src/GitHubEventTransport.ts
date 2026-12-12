@@ -12,7 +12,6 @@ import type {
 	GitHubPullRequestReviewCommentPayload,
 	GitHubPullRequestReviewPayload,
 	GitHubPushPayload,
-	GitHubVerificationMode,
 	GitHubWebhookEvent,
 } from "./types.js";
 
@@ -28,15 +27,10 @@ export declare interface GitHubEventTransport {
 }
 
 /**
- * GitHubEventTransport - Handles forwarded GitHub webhook event delivery
+ * GitHubEventTransport - Handles direct GitHub webhook delivery
  *
- * This class provides a typed EventEmitter-based transport
- * for handling GitHub webhooks forwarded from CYHOST.
- *
- * It registers a POST /github-webhook endpoint with a Fastify server
- * and verifies incoming webhooks using either:
- * 1. "proxy" mode: Verifies Bearer token authentication (self-hosted)
- * 2. "signature" mode: Verifies GitHub's HMAC-SHA256 signature (cloud)
+ * Registers POST /github-webhook on a Fastify server and verifies incoming
+ * webhooks using GitHub's HMAC-SHA256 signature (`x-hub-signature-256`).
  *
  * Supported GitHub event types:
  * - issue_comment: Comments on PR issues (top-level PR comments)
@@ -70,41 +64,6 @@ export class GitHubEventTransport extends EventEmitter {
 	}
 
 	/**
-	 * Resolve the effective verification mode and secret at request time.
-	 * When started in proxy mode, checks if GITHUB_WEBHOOK_SECRET and
-	 * JINGBONG_HOST_EXTERNAL have been added to the environment since startup,
-	 * enabling a runtime switch to signature verification.
-	 *
-	 * Encapsulates all mode-switch detection and logging so callers only
-	 * need to dispatch on the returned mode (SRP).
-	 */
-	private resolveVerification(): {
-		mode: GitHubVerificationMode;
-		secret: string;
-	} {
-		// If already configured for signature mode at startup, keep using it
-		if (this.config.verificationMode === "signature") {
-			return { mode: "signature", secret: this.config.secret };
-		}
-
-		// Check if signature mode env vars have been added at runtime
-		const isExternalHost =
-			process.env.JINGBONG_HOST_EXTERNAL?.toLowerCase().trim() === "true";
-		const githubSecret = process.env.GITHUB_WEBHOOK_SECRET;
-		const hasGithubSecret = githubSecret != null && githubSecret !== "";
-
-		if (isExternalHost && hasGithubSecret) {
-			this.logger.info(
-				"Runtime switch: GITHUB_WEBHOOK_SECRET detected, using GitHub signature verification",
-			);
-			return { mode: "signature", secret: githubSecret };
-		}
-
-		// Fall back to proxy mode with original config secret
-		return { mode: "proxy", secret: this.config.secret };
-	}
-
-	/**
 	 * Register the /github-webhook endpoint with the Fastify server
 	 */
 	register(): void {
@@ -117,13 +76,9 @@ export class GitHubEventTransport extends EventEmitter {
 			},
 			async (request: FastifyRequest, reply: FastifyReply) => {
 				try {
-					const { mode, secret } = this.resolveVerification();
-
-					if (mode === "signature") {
-						await this.handleSignatureWebhook(request, reply, secret);
-					} else {
-						await this.handleProxyWebhook(request, reply, secret);
-					}
+					const secret =
+						this.config.secret || process.env.GITHUB_WEBHOOK_SECRET || "";
+					await this.handleSignatureWebhook(request, reply, secret);
 				} catch (error) {
 					const err = new Error("Webhook error");
 					if (error instanceof Error) {
@@ -136,9 +91,7 @@ export class GitHubEventTransport extends EventEmitter {
 			},
 		);
 
-		this.logger.info(
-			`Registered POST /github-webhook endpoint (${this.config.verificationMode} mode)`,
-		);
+		this.logger.info("Registered POST /github-webhook endpoint");
 	}
 
 	/**
@@ -149,6 +102,11 @@ export class GitHubEventTransport extends EventEmitter {
 		reply: FastifyReply,
 		secret: string,
 	): Promise<void> {
+		if (!secret) {
+			reply.code(401).send({ error: "GitHub webhook secret not configured" });
+			return;
+		}
+
 		// Validate source IP against GitHub's known webhook IPs
 		if (
 			this.config.ipAllowlist &&
@@ -189,38 +147,6 @@ export class GitHubEventTransport extends EventEmitter {
 	}
 
 	/**
-	 * Handle webhook using Bearer token authentication (forwarded from CYHOST)
-	 */
-	private async handleProxyWebhook(
-		request: FastifyRequest,
-		reply: FastifyReply,
-		secret: string,
-	): Promise<void> {
-		const authHeader = request.headers.authorization;
-		if (!authHeader) {
-			reply.code(401).send({ error: "Missing Authorization header" });
-			return;
-		}
-
-		const expectedAuth = `Bearer ${secret}`;
-		if (authHeader !== expectedAuth) {
-			reply.code(401).send({ error: "Invalid authorization token" });
-			return;
-		}
-
-		try {
-			this.processAndEmitEvent(request, reply);
-		} catch (error) {
-			const err = new Error("Proxy webhook processing failed");
-			if (error instanceof Error) {
-				err.cause = error;
-			}
-			this.logger.error("Proxy webhook processing failed", err);
-			reply.code(500).send({ error: "Failed to process webhook" });
-		}
-	}
-
-	/**
 	 * Process the webhook request and emit the appropriate event
 	 */
 	private processAndEmitEvent(
@@ -230,9 +156,6 @@ export class GitHubEventTransport extends EventEmitter {
 		const eventType = request.headers["x-github-event"] as string;
 		const deliveryId =
 			(request.headers["x-github-delivery"] as string) || "unknown";
-		const installationToken = request.headers["x-github-installation-token"] as
-			| string
-			| undefined;
 
 		if (!eventType) {
 			reply.code(400).send({ error: "Missing x-github-event header" });
@@ -281,22 +204,18 @@ export class GitHubEventTransport extends EventEmitter {
 			eventType: eventType as GitHubEventType,
 			deliveryId,
 			payload,
-			installationToken,
 		};
 
 		this.logger.info(`Received ${eventType} webhook (delivery: ${deliveryId})`);
 
-		// Emit "event" for legacy compatibility
 		this.emit("event", webhookEvent);
-
-		// Emit "message" with translated internal message
 		this.emitMessage(webhookEvent);
 
 		reply.code(200).send({ success: true });
 	}
 
 	/**
-	 * Translate and emit an internal message from a webhook event.
+	 * Translate and emit an internal message from a webhook payload.
 	 * Only emits if translation succeeds; logs debug message on failure.
 	 */
 	private emitMessage(event: GitHubWebhookEvent): void {

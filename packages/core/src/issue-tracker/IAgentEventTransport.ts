@@ -24,13 +24,12 @@ interface AgentEventTransportConfigBase {
 }
 
 /**
- * Configuration for Linear event transport in direct mode.
+ * Configuration for Linear event transport.
  * Uses Linear's webhook signature verification.
  */
 export interface LinearDirectEventTransportConfig
 	extends AgentEventTransportConfigBase {
 	platform: "linear";
-	verificationMode: "direct";
 	/**
 	 * Linear webhook secret (LINEAR_WEBHOOK_SECRET) for signature verification.
 	 */
@@ -38,26 +37,9 @@ export interface LinearDirectEventTransportConfig
 }
 
 /**
- * Configuration for Linear event transport in proxy mode.
- * Uses Bearer token authentication.
+ * Event transport configuration.
  */
-export interface LinearProxyEventTransportConfig
-	extends AgentEventTransportConfigBase {
-	platform: "linear";
-	verificationMode: "proxy";
-	/**
-	 * API key (JINGBONG_API_KEY) for Bearer token authentication.
-	 */
-	secret: string;
-}
-
-/**
- * Discriminated union of all event transport configurations.
- * Platform-specific config values are only required when using that platform.
- */
-export type AgentEventTransportConfig =
-	| LinearDirectEventTransportConfig
-	| LinearProxyEventTransportConfig;
+export type AgentEventTransportConfig = LinearDirectEventTransportConfig;
 
 /**
  * Event handlers for agent event transport.

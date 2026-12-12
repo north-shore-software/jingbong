@@ -95,16 +95,13 @@ export type RepoSetupHookEventHandler = (
  * be persisted to config.json.
  */
 export interface EdgeWorkerRuntimeConfig {
-	/** Cyrus CLI version (e.g., "1.2.3"), used in /version endpoint */
+	/** Jingbong version (e.g., "1.0.1"), used in /version endpoint */
 	version?: string;
 
-	/** Cyrus home directory - required at runtime */
+	/** Jingbong home directory - required at runtime */
 	jingbongHome: string;
 
 	// --- Server/Network Configuration (runtime-specific) ---
-
-	/** Optional OAuth proxy URL. There is no default: self-hosted installs use self-auth. */
-	proxyUrl?: string;
 
 	/** Base URL for the server */
 	baseUrl?: string;

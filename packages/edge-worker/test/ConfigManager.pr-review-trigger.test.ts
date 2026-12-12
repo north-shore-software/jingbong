@@ -16,7 +16,6 @@ describe("ConfigManager - prReviewTrigger hot-reload (CYPACK-1273)", () => {
 	let logger: ILogger;
 
 	const baseConfig: EdgeWorkerConfig = {
-		proxyUrl: "http://localhost:3000",
 		jingbongHome: "/tmp/cyrus-home",
 		repositories: [
 			{

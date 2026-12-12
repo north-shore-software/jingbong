@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LinearEventTransport } from "../src/LinearEventTransport.js";
 
 describe("LinearEventTransport", () => {
-	describe("published source IPs in direct mode", () => {
+	describe("published source IPs", () => {
 		let server: FastifyInstance;
 		const onEvent = vi.fn();
 		const secret = "test-webhook-secret";
@@ -24,7 +24,6 @@ describe("LinearEventTransport", () => {
 			server = Fastify({ trustProxy: true });
 			const transport = new LinearEventTransport({
 				fastifyServer: server,
-				verificationMode: "direct",
 				secret,
 				ipAllowlist: LINEAR_WEBHOOK_IPS,
 			});
@@ -98,7 +97,6 @@ describe("LinearEventTransport", () => {
 
 			const transport = new LinearEventTransport({
 				fastifyServer,
-				verificationMode: "proxy",
 				secret: "test-secret",
 			});
 
@@ -117,7 +115,6 @@ describe("LinearEventTransport", () => {
 
 			const transport = new LinearEventTransport({
 				fastifyServer,
-				verificationMode: "proxy",
 				secret: "test-secret",
 			});
 
