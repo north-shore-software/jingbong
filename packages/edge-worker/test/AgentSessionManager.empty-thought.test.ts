@@ -29,7 +29,6 @@ describe("AgentSessionManager - empty assistant thought suppression", () => {
 		mockActivitySink = {
 			id: "test-workspace",
 			postActivity: vi.fn().mockResolvedValue({ activityId: "activity-1" }),
-			createAgentSession: vi.fn().mockResolvedValue("ext-session-1"),
 		};
 		postActivitySpy = mockActivitySink.postActivity as ReturnType<typeof vi.fn>;
 

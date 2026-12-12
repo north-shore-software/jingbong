@@ -1,5 +1,5 @@
 import type { SDKMessage } from "jingbong-claude-runner";
-import type { Issue, JingbongAgentSession, Workspace } from "jingbong-core";
+import type { Issue } from "jingbong-core";
 
 /**
  * Events emitted by EdgeWorker
@@ -37,18 +37,4 @@ export interface EdgeWorkerEvents {
 
 	// Error events
 	error: (error: Error, context?: any) => void;
-}
-
-/**
- * Data returned from createAgentSession
- */
-export interface AgentSessionData {
-	session: JingbongAgentSession;
-	fullIssue: Issue;
-	workspace: Workspace;
-	attachmentResult: { manifest: string; attachmentsDir: string | null };
-	attachmentsDir: string;
-	allowedDirectories: string[];
-	allowedTools: string[];
-	disallowedTools: string[];
 }

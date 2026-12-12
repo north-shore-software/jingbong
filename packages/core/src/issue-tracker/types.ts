@@ -560,38 +560,6 @@ export interface FileUploadResponse {
 }
 
 /**
- * Agent session creation input for issue-based sessions.
- */
-export interface AgentSessionCreateOnIssueInput {
-	/** Issue ID or identifier */
-	issueId: string;
-	/** Optional external link */
-	externalLink?: string;
-}
-
-/**
- * Agent session creation input for comment-based sessions.
- */
-export interface AgentSessionCreateOnCommentInput {
-	/** Comment ID */
-	commentId: string;
-	/** Optional external link */
-	externalLink?: string;
-}
-
-/**
- * Agent session creation response.
- */
-export interface AgentSessionCreateResponse {
-	/** Whether the creation was successful */
-	success: boolean;
-	/** Created agent session ID */
-	agentSessionId: string;
-	/** Last sync ID */
-	lastSyncId: number;
-}
-
-/**
  * Issue creation parameters.
  */
 export interface IssueCreateInput {
@@ -843,72 +811,6 @@ export type Webhook =
 export type GuidanceRule = LinearSDK.LinearDocument.GuidanceRuleWebhookPayload;
 
 /**
- * Type guard to check if webhook is an agent session created event.
- */
-export function isAgentSessionCreatedWebhook(
-	webhook: Webhook,
-): webhook is AgentSessionCreatedWebhook {
-	return webhook.type === "AgentSessionEvent" && webhook.action === "created";
-}
-
-/**
- * Type guard to check if webhook is an agent session prompted event.
- */
-export function isAgentSessionPromptedWebhook(
-	webhook: Webhook,
-): webhook is AgentSessionPromptedWebhook {
-	return webhook.type === "AgentSessionEvent" && webhook.action === "prompted";
-}
-
-/**
- * Type guard to check if webhook is an issue assigned notification.
- */
-export function isIssueAssignedWebhook(
-	webhook: Webhook,
-): webhook is LinearSDK.LinearDocument.AppUserNotificationWebhookPayload {
-	return (
-		webhook.type === "AppUserNotification" &&
-		webhook.action === "issueAssignedToYou"
-	);
-}
-
-/**
- * Type guard to check if webhook is an issue comment mention notification.
- */
-export function isIssueCommentMentionWebhook(
-	webhook: Webhook,
-): webhook is LinearSDK.LinearDocument.AppUserNotificationWebhookPayload {
-	return (
-		webhook.type === "AppUserNotification" &&
-		webhook.action === "issueCommentMention"
-	);
-}
-
-/**
- * Type guard to check if webhook is an issue new comment notification.
- */
-export function isIssueNewCommentWebhook(
-	webhook: Webhook,
-): webhook is LinearSDK.LinearDocument.AppUserNotificationWebhookPayload {
-	return (
-		webhook.type === "AppUserNotification" &&
-		webhook.action === "issueNewComment"
-	);
-}
-
-/**
- * Type guard to check if webhook is an issue unassigned notification.
- */
-export function isIssueUnassignedWebhook(
-	webhook: Webhook,
-): webhook is IssueUnassignedWebhook {
-	return (
-		webhook.type === "AppUserNotification" &&
-		webhook.action === "issueUnassignedFromYou"
-	);
-}
-
-/**
  * Type guard to check if webhook is an issue update with title, description, or attachments changes.
  *
  * This identifies Issue entity webhooks where the `updatedFrom` field contains
@@ -942,33 +844,6 @@ export function isIssueTitleOrDescriptionUpdateWebhook(
 		"description" in updatedFrom ||
 		"attachments" in updatedFrom
 	);
-}
-
-/**
- * Type guard to check if webhook is an issue state ID update (e.g., moved to completed/canceled).
- *
- * This identifies Issue entity webhooks where the `updatedFrom` field contains
- * a previous `stateId`, indicating the issue's workflow state was changed.
- * Used to detect when blocking issues are resolved so parked sessions can be woken up.
- */
-export function isIssueStateIdUpdateWebhook(
-	webhook: Webhook,
-): webhook is IssueUpdateWebhook {
-	if (webhook.type !== "Issue" || webhook.action !== "update") {
-		return false;
-	}
-
-	const entityWebhook =
-		webhook as LinearSDK.LinearDocument.EntityWebhookPayload;
-	const updatedFrom = entityWebhook.updatedFrom as
-		| { stateId?: string }
-		| undefined;
-
-	if (!updatedFrom) {
-		return false;
-	}
-
-	return "stateId" in updatedFrom;
 }
 
 /**

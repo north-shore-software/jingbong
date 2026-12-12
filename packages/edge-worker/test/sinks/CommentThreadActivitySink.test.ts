@@ -245,13 +245,6 @@ describe("CommentThreadActivitySink", () => {
 		expect(sink.hasPostedActivity()).toBe(true);
 	});
 
-	it("rejects createAgentSession", async () => {
-		const { sink } = setup();
-		await expect(sink.createAgentSession("issue-1")).rejects.toThrow(
-			"does not support Linear agent sessions",
-		);
-	});
-
 	it("exports splitReplies matching <<<reply>>> separator lines", () => {
 		expect(splitReplies("A\n<<<reply>>>  \nB\n<<<reply>>>\n\n")).toEqual([
 			"A",

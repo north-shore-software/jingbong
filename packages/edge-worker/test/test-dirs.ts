@@ -9,6 +9,6 @@ const _base = mkdtempSync(join(tmpdir(), "jingbong-edge-worker-"));
  * test runs from different worktrees or processes use separate directories.
  * Also avoids EACCES on shared /tmp across multiple user accounts.
  */
-export const TEST_JINGBONG_HOME = join(_base, "cyrus-home");
+export const TEST_JINGBONG_HOME = join(_base, "jingbong-home");
 export const TEST_JINGBONG_CHAT = join(_base, "chat");
 export const TEST_WORKING_DIR = join(_base, "workspace");

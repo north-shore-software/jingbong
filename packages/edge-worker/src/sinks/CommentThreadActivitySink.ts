@@ -268,10 +268,4 @@ export class CommentThreadActivitySink implements IActivitySink {
 
 		return { activityId: first?.id };
 	}
-
-	async createAgentSession(_issueId: string): Promise<string> {
-		throw new Error(
-			"CommentThreadActivitySink does not support Linear agent sessions",
-		);
-	}
 }

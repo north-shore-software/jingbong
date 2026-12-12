@@ -198,13 +198,6 @@ export class ConfigManager extends EventEmitter {
 	}
 
 	/**
-	 * Return the current (possibly reloaded) config snapshot.
-	 */
-	getConfig(): EdgeWorkerConfig {
-		return this.config;
-	}
-
-	/**
 	 * Update the internal config reference.  This is useful when the
 	 * EdgeWorker needs to push an externally-modified config back into
 	 * the ConfigManager (e.g. after applying the changes from a

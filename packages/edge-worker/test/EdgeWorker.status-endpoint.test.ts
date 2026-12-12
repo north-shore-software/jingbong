@@ -48,12 +48,6 @@ vi.mock("jingbong-core", async (importOriginal) => {
 	const actual = (await importOriginal()) as any;
 	return {
 		...actual,
-		isAgentSessionCreatedWebhook: vi.fn().mockReturnValue(false),
-		isAgentSessionPromptedWebhook: vi.fn().mockReturnValue(false),
-		isIssueAssignedWebhook: vi.fn().mockReturnValue(false),
-		isIssueCommentMentionWebhook: vi.fn().mockReturnValue(false),
-		isIssueNewCommentWebhook: vi.fn().mockReturnValue(false),
-		isIssueUnassignedWebhook: vi.fn().mockReturnValue(false),
 		PersistenceManager: vi.fn().mockImplementation(function () {
 			return {
 				loadEdgeWorkerState: vi.fn().mockResolvedValue(null),

@@ -1,10 +1,8 @@
 import { homedir } from "node:os";
 import { resolve } from "node:path";
-import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 // Import types for use in this file
-import type { EdgeConfig, RepositoryConfig } from "./config-schemas.js";
+import type { EdgeConfig } from "./config-schemas.js";
 import type { Issue } from "./issue-tracker/types.js";
-import type { Workspace } from "./JingbongAgentSession.js";
 
 // Re-export schemas and types from config-schemas
 export {
@@ -116,34 +114,10 @@ export interface EdgeWorkerRuntimeConfig {
 	 * These are callback functions that cannot be serialized to JSON.
 	 */
 	handlers?: {
-		/** Called when workspace needs to be created. Accepts array of repositories for multi-repo workspaces. */
-		createWorkspace?: (
-			issue: Issue,
-			repositories: RepositoryConfig[],
-			options?: {
-				baseBranchOverrides?: Map<string, string>;
-				onRepoSetupHookEvent?: RepoSetupHookEventHandler;
-			},
-		) => Promise<Workspace>;
-
-		/** Called with Claude messages (for UI updates, logging, etc). Includes repository ID. */
-		onClaudeMessage?: (
-			issueId: string,
-			message: SDKMessage,
-			repositoryId: string,
-		) => void;
-
 		/** Called when session starts. Includes repository ID. */
 		onSessionStart?: (
 			issueId: string,
 			issue: Issue,
-			repositoryId: string,
-		) => void;
-
-		/** Called when session ends. Includes repository ID. */
-		onSessionEnd?: (
-			issueId: string,
-			exitCode: number | null,
 			repositoryId: string,
 		) => void;
 

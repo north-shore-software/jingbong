@@ -1,9 +1,4 @@
-import {
-	getAllTools,
-	getCoordinatorTools,
-	getReadOnlyTools,
-	getSafeTools,
-} from "jingbong-claude-runner";
+import { getReadOnlyTools } from "jingbong-claude-runner";
 import type {
 	EdgeWorkerConfig,
 	ILogger,
@@ -12,7 +7,6 @@ import type {
 import {
 	GITHUB_DEFAULT_ALLOWED_TOOLS,
 	LINEAR_DEFAULT_ALLOWED_TOOLS,
-	READ_ONLY_ALLOWED_TOOLS,
 } from "jingbong-core";
 
 /** Prompt type used for label-based tool/prompt selection */
@@ -89,29 +83,6 @@ export class ToolPermissionResolver {
 	 */
 	setConfig(config: EdgeWorkerConfig): void {
 		this.config = config;
-	}
-
-	/**
-	 * Resolve a tool preset string to an array of tool names.
-	 */
-	public resolveToolPreset(preset: string | string[]): string[] {
-		if (Array.isArray(preset)) {
-			return preset;
-		}
-
-		switch (preset) {
-			case "readOnly":
-				return [...READ_ONLY_ALLOWED_TOOLS];
-			case "safe":
-				return getSafeTools();
-			case "all":
-				return getAllTools();
-			case "coordinator":
-				return getCoordinatorTools();
-			default:
-				// If it's a string but not a preset, treat it as a single tool
-				return [preset];
-		}
 	}
 
 	/**

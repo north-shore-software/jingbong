@@ -2,10 +2,6 @@ import { readFile } from "node:fs/promises";
 import { LinearClient } from "@linear/sdk";
 import { ClaudeRunner, type HookCallbackMatcher } from "jingbong-claude-runner";
 import type { LinearAgentSessionCreatedWebhook } from "jingbong-core";
-import {
-	isAgentSessionCreatedWebhook,
-	isAgentSessionPromptedWebhook,
-} from "jingbong-core";
 import { LinearEventTransport } from "jingbong-linear-event-transport";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentSessionManager } from "../src/AgentSessionManager.js";
@@ -33,8 +29,6 @@ vi.mock("jingbong-core", async (importOriginal) => {
 	const actual = (await importOriginal()) as any;
 	return {
 		...actual,
-		isAgentSessionCreatedWebhook: vi.fn(),
-		isAgentSessionPromptedWebhook: vi.fn(),
 		PersistenceManager: vi.fn().mockImplementation(function () {
 			return {
 				loadEdgeWorkerState: vi.fn().mockResolvedValue(null),
@@ -178,10 +172,6 @@ describe("EdgeWorker - Screenshot Upload Guidance Hooks", () => {
 				removeAllListeners: vi.fn(),
 			};
 		} as any);
-
-		// Mock type guards
-		vi.mocked(isAgentSessionCreatedWebhook).mockReturnValue(true);
-		vi.mocked(isAgentSessionPromptedWebhook).mockReturnValue(false);
 
 		// Mock readFile
 		vi.mocked(readFile).mockImplementation(async () => {

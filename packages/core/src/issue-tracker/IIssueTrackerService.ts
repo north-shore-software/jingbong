@@ -15,8 +15,6 @@ import type {
 import type {
 	AgentActivityCreateInput,
 	AgentActivityPayload,
-	AgentSessionCreateOnCommentInput,
-	AgentSessionCreateOnIssueInput,
 	Comment,
 	CommentCreateInput,
 	CommentWithAttachments,
@@ -26,7 +24,6 @@ import type {
 	FileUploadResponse,
 	Issue,
 	IssueTrackerAgentSession,
-	IssueTrackerAgentSessionPayload,
 	IssueUpdateInput,
 	IssueWithChildren,
 	Label,
@@ -571,54 +568,6 @@ export interface IIssueTrackerService {
 	// ========================================================================
 	// AGENT SESSION OPERATIONS
 	// ========================================================================
-
-	/**
-	 * Create an agent session on an issue.
-	 *
-	 * @param input - Agent session creation parameters
-	 * @returns Promise resolving to creation response
-	 * @throws Error if issue not found or creation fails
-	 *
-	 * @example
-	 * ```typescript
-	 * const result = await service.createAgentSessionOnIssue({
-	 *   issueId: 'TEAM-123',
-	 *   externalLink: 'https://example.com/session/abc'
-	 * });
-	 * console.log('Created session:', result.agentSessionId);
-	 * ```
-	 *
-	 * @remarks
-	 * This creates a tracking session for AI/bot activity on an issue.
-	 * The session can receive agent activities and user prompts.
-	 */
-	createAgentSessionOnIssue(
-		input: AgentSessionCreateOnIssueInput,
-	): Promise<IssueTrackerAgentSessionPayload>;
-
-	/**
-	 * Create an agent session on a comment thread.
-	 *
-	 * @param input - Agent session creation parameters
-	 * @returns Promise resolving to creation response
-	 * @throws Error if comment not found or creation fails
-	 *
-	 * @example
-	 * ```typescript
-	 * const result = await service.createAgentSessionOnComment({
-	 *   commentId: 'comment-id',
-	 *   externalLink: 'https://example.com/session/abc'
-	 * });
-	 * console.log('Created session:', result.agentSessionId);
-	 * ```
-	 *
-	 * @remarks
-	 * The comment must be a root comment (not a reply).
-	 * This creates a tracking session for AI/bot activity on a comment thread.
-	 */
-	createAgentSessionOnComment(
-		input: AgentSessionCreateOnCommentInput,
-	): Promise<IssueTrackerAgentSessionPayload>;
 
 	/**
 	 * Fetch an agent session by ID.

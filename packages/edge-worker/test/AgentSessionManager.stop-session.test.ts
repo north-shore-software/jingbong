@@ -14,7 +14,6 @@ describe("AgentSessionManager stop-session behavior", () => {
 		mockActivitySink = {
 			id: "test-workspace",
 			postActivity: vi.fn().mockResolvedValue({ activityId: "activity-1" }),
-			createAgentSession: vi.fn().mockResolvedValue("session-1"),
 		};
 
 		postActivitySpy = vi.spyOn(mockActivitySink, "postActivity");

@@ -30,8 +30,6 @@ import type {
 	AgentActivityCreateInput,
 	AgentActivityPayload,
 	AgentEventTransportConfig,
-	AgentSessionCreateOnCommentInput,
-	AgentSessionCreateOnIssueInput,
 	Comment,
 	CommentCreateInput,
 	CommentWithAttachments,
@@ -773,22 +771,6 @@ export class LinearIssueTrackerService implements IIssueTrackerService {
 	// ========================================================================
 	// AGENT SESSION OPERATIONS
 	// ========================================================================
-
-	/**
-	 * Create an agent session on an issue.
-	 * Uses native SDK method - direct passthrough to Linear SDK.
-	 */
-	createAgentSessionOnIssue(input: AgentSessionCreateOnIssueInput) {
-		return this.linearClient.agentSessionCreateOnIssue(input);
-	}
-
-	/**
-	 * Create an agent session on a comment thread.
-	 * Uses native SDK method - direct passthrough to Linear SDK.
-	 */
-	createAgentSessionOnComment(input: AgentSessionCreateOnCommentInput) {
-		return this.linearClient.agentSessionCreateOnComment(input);
-	}
 
 	/**
 	 * Fetch an agent session by ID.

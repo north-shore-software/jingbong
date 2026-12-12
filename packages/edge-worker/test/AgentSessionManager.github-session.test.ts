@@ -24,7 +24,6 @@ describe("AgentSessionManager - GitHub Session", () => {
 		mockActivitySink = {
 			id: "test-workspace",
 			postActivity: vi.fn().mockResolvedValue({ activityId: "activity-123" }),
-			createAgentSession: vi.fn().mockResolvedValue("session-123"),
 		};
 
 		postActivitySpy = mockActivitySink.postActivity as ReturnType<typeof vi.fn>;

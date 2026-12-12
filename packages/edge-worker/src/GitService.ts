@@ -266,35 +266,6 @@ export class GitService {
 	}
 
 	/**
-	 * Check if a branch exists locally or remotely
-	 */
-	async branchExists(branchName: string, repoPath: string): Promise<boolean> {
-		try {
-			// Check if branch exists locally
-			execSync(`git rev-parse --verify "${branchName}"`, {
-				cwd: repoPath,
-				stdio: "pipe",
-			});
-			return true;
-		} catch {
-			// Branch doesn't exist locally, check remote
-			try {
-				const remoteOutput = execSync(
-					`git ls-remote --heads origin "${branchName}"`,
-					{
-						cwd: repoPath,
-						stdio: "pipe",
-					},
-				);
-				// Check if output is non-empty (branch actually exists on remote)
-				return remoteOutput && remoteOutput.toString().trim().length > 0;
-			} catch {
-				return false;
-			}
-		}
-	}
-
-	/**
 	 * Sanitize branch name by removing characters invalid in git refs.
 	 * Git branch names cannot contain: space, ~, ^, :, ?, *, [, \, backtick,
 	 * consecutive dots (..), ASCII control chars, or start/end with dot or slash.

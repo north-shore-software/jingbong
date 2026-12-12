@@ -1229,13 +1229,6 @@ export class AgentSessionManager extends EventEmitter {
 	}
 
 	/**
-	 * Get session entries by session ID
-	 */
-	getSessionEntries(sessionId: string): JingbongAgentSessionEntry[] {
-		return this.entries.get(sessionId) || [];
-	}
-
-	/**
 	 * Get all active sessions
 	 */
 	getActiveSessions(): JingbongAgentSession[] {
@@ -1277,16 +1270,6 @@ export class AgentSessionManager extends EventEmitter {
 	}
 
 	/**
-	 * Get all agent runners for a specific issue
-	 */
-	getAgentRunnersForIssue(issueId: string): IAgentRunner[] {
-		return Array.from(this.sessions.values())
-			.filter((session) => this.getSessionIssueId(session) === issueId)
-			.map((session) => session.agentRunner)
-			.filter((runner): runner is IAgentRunner => runner !== undefined);
-	}
-
-	/**
 	 * Get sessions by issue ID
 	 */
 	getSessionsByIssueId(issueId: string): JingbongAgentSession[] {
@@ -1303,18 +1286,6 @@ export class AgentSessionManager extends EventEmitter {
 			(session) =>
 				this.getSessionIssueId(session) === issueId &&
 				session.status === AgentSessionStatus.Active,
-		);
-	}
-
-	/**
-	 * Get active sessions where the issue's branch name matches the given branch.
-	 * Useful for detecting when multiple sessions share the same worktree.
-	 */
-	getActiveSessionsByBranchName(branchName: string): JingbongAgentSession[] {
-		return Array.from(this.sessions.values()).filter(
-			(session) =>
-				session.status === AgentSessionStatus.Active &&
-				session.issue?.branchName === branchName,
 		);
 	}
 
@@ -1338,27 +1309,6 @@ export class AgentSessionManager extends EventEmitter {
 	}
 
 	/**
-	 * Find an active multi-repo session that includes the given repository.
-	 * Used by GitHub webhook handling to resolve the correct sub-worktree
-	 * when a @ mention targets a specific repo within a multi-repo workspace.
-	 */
-	getActiveMultiRepoSessionForRepository(
-		repositoryId: string,
-	): JingbongAgentSession | null {
-		for (const session of this.sessions.values()) {
-			if (session.status !== AgentSessionStatus.Active) continue;
-			if (!session.workspace.repoPaths) continue; // not multi-repo
-			const matchesRepo = session.repositories.some(
-				(r) => r.repositoryId === repositoryId,
-			);
-			if (matchesRepo) {
-				return session;
-			}
-		}
-		return null;
-	}
-
-	/**
 	 * Get all sessions
 	 */
 	getAllSessions(): JingbongAgentSession[] {
@@ -1371,14 +1321,6 @@ export class AgentSessionManager extends EventEmitter {
 	getAgentRunner(sessionId: string): IAgentRunner | undefined {
 		const session = this.sessions.get(sessionId);
 		return session?.agentRunner;
-	}
-
-	/**
-	 * Check if an agent runner exists for a session
-	 */
-	hasAgentRunner(sessionId: string): boolean {
-		const session = this.sessions.get(sessionId);
-		return session?.agentRunner !== undefined;
 	}
 
 	/**
@@ -1457,22 +1399,6 @@ export class AgentSessionManager extends EventEmitter {
 	}
 
 	/**
-	 * Create an action activity
-	 */
-	async createActionActivity(
-		sessionId: string,
-		action: string,
-		parameter: string,
-		result?: string,
-	): Promise<void> {
-		const content: any = { type: "action", action, parameter };
-		if (result !== undefined) {
-			content.result = result;
-		}
-		await this.postActivity(sessionId, { content }, "action");
-	}
-
-	/**
 	 * Create a response activity
 	 */
 	async createResponseActivity(sessionId: string, body: string): Promise<void> {
@@ -1491,39 +1417,6 @@ export class AgentSessionManager extends EventEmitter {
 			sessionId,
 			{ content: { type: "error", body } },
 			"error",
-		);
-	}
-
-	/**
-	 * Create an elicitation activity
-	 */
-	async createElicitationActivity(
-		sessionId: string,
-		body: string,
-	): Promise<void> {
-		await this.postActivity(
-			sessionId,
-			{ content: { type: "elicitation", body } },
-			"elicitation",
-		);
-	}
-
-	/**
-	 * Create an approval elicitation activity with auth signal
-	 */
-	async createApprovalElicitation(
-		sessionId: string,
-		body: string,
-		approvalUrl: string,
-	): Promise<void> {
-		await this.postActivity(
-			sessionId,
-			{
-				content: { type: "elicitation", body },
-				signal: "auth",
-				signalMetadata: { url: approvalUrl },
-			},
-			"approval elicitation",
 		);
 	}
 
@@ -1657,20 +1550,6 @@ export class AgentSessionManager extends EventEmitter {
 			: runner?.constructor.name === "OpenCodeRunner"
 				? "opencode"
 				: "claude";
-	}
-
-	/**
-	 * Post an ephemeral "Analyzing your request..." thought and return the activity ID
-	 */
-	async postAnalyzingThought(sessionId: string): Promise<string | null> {
-		return this.postActivity(
-			sessionId,
-			{
-				content: { type: "thought", body: "Analyzing your request…" },
-				ephemeral: true,
-			},
-			"analyzing thought",
-		);
 	}
 
 	/**

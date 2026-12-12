@@ -40,7 +40,7 @@ export interface GitHubWebhookEvent {
 		| GitHubPullRequestReviewCommentPayload
 		| GitHubPullRequestReviewPayload
 		| GitHubPushPayload;
-	/** GitHub installation token forwarded from CYHOST (1-hour expiry) */
+	/** GitHub App installation token (1-hour expiry) */
 	installationToken?: string;
 }
 

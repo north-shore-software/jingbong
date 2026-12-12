@@ -187,7 +187,7 @@ describe("OpenCode config translation", () => {
 			},
 		});
 		expect(result.unsupported).toContain(
-			"permission:UnknownTool(foo): Unsupported Cyrus tool pattern for OpenCode",
+			"permission:UnknownTool(foo): Unsupported Jingbong tool pattern for OpenCode",
 		);
 	});
 

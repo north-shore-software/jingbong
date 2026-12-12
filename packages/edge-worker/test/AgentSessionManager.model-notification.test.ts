@@ -14,7 +14,6 @@ describe("AgentSessionManager - Model Notification", () => {
 		mockActivitySink = {
 			id: "test-workspace",
 			postActivity: vi.fn().mockResolvedValue({ activityId: "activity-123" }),
-			createAgentSession: vi.fn().mockResolvedValue("session-123"),
 		};
 
 		postActivitySpy = vi.spyOn(mockActivitySink, "postActivity");

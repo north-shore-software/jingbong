@@ -35,20 +35,18 @@ export interface ActivityPostResult {
  *
  * Implementations should:
  * - Provide a unique identifier (workspace ID, org ID, etc.)
- * - Support posting activities to agent sessions
- * - Support creating new agent sessions on issues
+ * - Support posting activities to sessions
  */
 export interface IActivitySink {
 	/**
 	 * Unique identifier for this sink (e.g., Linear workspace ID, GitHub org ID).
-	 * Used by GlobalSessionRegistry to route activities to the correct sink.
 	 */
 	readonly id: string;
 
 	/**
-	 * Post an activity to an existing agent session.
+	 * Post an activity to an existing session.
 	 *
-	 * @param sessionId - The agent session ID to post to
+	 * @param sessionId - The session ID to post to
 	 * @param activity - The activity content (thought, action, response, error, etc.)
 	 * @param options - Optional settings for ephemeral, signal, signalMetadata
 	 * @returns Promise that resolves with the result of the activity post
@@ -58,12 +56,4 @@ export interface IActivitySink {
 		activity: AgentActivityContent,
 		options?: ActivityPostOptions,
 	): Promise<ActivityPostResult>;
-
-	/**
-	 * Create a new agent session on an issue.
-	 *
-	 * @param issueId - The issue ID to attach the session to
-	 * @returns Promise that resolves with the created session ID
-	 */
-	createAgentSession(issueId: string): Promise<string>;
 }

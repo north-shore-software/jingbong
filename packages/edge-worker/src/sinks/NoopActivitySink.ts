@@ -23,8 +23,4 @@ export class NoopActivitySink implements IActivitySink {
 	): Promise<ActivityPostResult> {
 		return {};
 	}
-
-	async createAgentSession(_issueId: string): Promise<string> {
-		return "";
-	}
 }
