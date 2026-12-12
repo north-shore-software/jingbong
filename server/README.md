@@ -1,17 +1,17 @@
-# jingbong (CLI)
+# jingbong (server)
 
-The Jingbong command-line app: the edge worker plus setup commands. `cyrus` is
+The Jingbong server and CLI: the edge worker plus setup commands. `cyrus` is
 kept as an alias of `jingbong`.
 
 ## Installation
 
 Jingbong isn't published to npm. Build it from the repository root, then link
-the CLI:
+the command:
 
 ```bash
 pnpm install
 pnpm build
-cd apps/cli && npm link
+cd server && npm link
 ```
 
 ## Usage

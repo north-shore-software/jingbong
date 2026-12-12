@@ -45,7 +45,7 @@ say "building"
 pnpm build
 
 say "linking the jingbong command"
-(cd apps/cli && npm link) || die "npm link failed; if npm's global folder needs root, see https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally"
+(cd server && npm link) || die "npm link failed; if npm's global folder needs root, see https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally"
 
 say ""
 say "jingbong is installed in $dir"

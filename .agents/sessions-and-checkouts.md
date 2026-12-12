@@ -137,7 +137,7 @@ the same session model.
 
 - `EdgeWorker.createCyrusAgentSession` (`packages/edge-worker/src/EdgeWorker.ts`)
   calls `config.handlers.createWorkspace` (the CLI's handler in
-  `apps/cli/src/services/WorkerService.ts`), which calls
+  `server/src/services/WorkerService.ts`), which calls
   `GitService.createGitWorktree`.
 - `GitService.createSingleRepoWorktree` names the branch after the issue,
   resolves the base, **reuses** any existing worktree at

@@ -1,6 +1,6 @@
 packages:
   - packages/*
-  - apps/*
+  - server
 
 onlyBuiltDependencies:
   - '@tailwindcss/oxide'

@@ -82,10 +82,10 @@ cd ~/jingbong
 corepack enable
 pnpm install
 pnpm build
-cd apps/cli && npm link
+cd server && npm link
 ```
 
-`npm link` puts a `jingbong` command on the PATH that runs `~/jingbong/apps/cli/dist/src/app.js`. To update later: `cd ~/jingbong && git pull && pnpm install && pnpm build`, then restart the service.
+`npm link` puts a `jingbong` command on the PATH that runs `~/jingbong/server/dist/src/app.js`. To update later: `cd ~/jingbong && git pull && pnpm install && pnpm build`, then restart the service.
 
 Verify installation:
 
