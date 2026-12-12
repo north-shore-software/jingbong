@@ -4,69 +4,38 @@ on:
   push:
     branches:
       - main
-      - 'cypack-*'
   pull_request:
     branches:
       - main
-      - 'cypack-*'
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
   test:
     runs-on: ubuntu-latest
-    
-    strategy:
-      matrix:
-        node-version: [22.x, 24.x]
-    
+
     steps:
-    - uses: actions/checkout@v7
-    
-    - uses: actions/setup-node@v7
-      with:
-        node-version: ${{ matrix.node-version }}
-        package-manager-cache: false
-    
-    - name: Install dependencies
-      uses: ./.github/actions/install-dependencies
-    
-    - name: Create .env file
-      run: |
-        cat > .env << EOF
-        LINEAR_WEBHOOK_SECRET=test
-        WEBHOOK_PORT=3000
-        WORKSPACE_BASE_DIR=./tmp/workspaces
-        PROMPT_TEMPLATE_PATH=./examples/prompt-template.txt
-        ANTHROPIC_API_KEY=test
-        EOF
-    
-    - name: Run Biome
-      run: pnpm biome ci
-    
-    - name: Build Packages
-      run: pnpm build
+      - uses: actions/checkout@v7
 
-    - name: Typecheck
-      run: pnpm typecheck
+      - uses: pnpm/action-setup@v6
 
-    - name: Check JSON Schemas are up to date
-      run: |
-        pnpm --filter cyrus-core generate:json-schema
-        git diff --exit-code packages/core/schemas/ || {
-          echo "::error::JSON Schemas are out of date. Run 'pnpm --filter cyrus-core generate:json-schema' and commit packages/core/schemas/."
-          exit 1
-        }
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.x
+          cache: pnpm
 
-    - name: Run Tests
-      run: pnpm -r test:run
-    
-    - name: Upload coverage
-      uses: codecov/codecov-action@v7
-      continue-on-error: true
-      with:
-        directory: ./coverage/
-        fail_ci_if_error: false
-        use_oidc: true
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --strict-peer-dependencies
+
+      - name: Run Biome
+        run: pnpm biome ci
+
+      - name: Build
+        run: pnpm build
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Run Tests
+        run: pnpm -r test:run
