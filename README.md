@@ -6,8 +6,7 @@ Claude Code, Codex, Gemini or Cursor) against them, and replies with its results
 
 ## Using Jingbong
 
-See the [user guide](./docs/USER_GUIDE.md) for the `@jingbong` commands
-(`cp`, `opt`, `build`), the reactions and the suggested flow.
+See the [docs](./docs/index.md) (or [jingbong.dev/docs](https://jingbong.dev/docs/)) for how to interact with `@jingbong`, the skills (`cp`, `opt`, `build`), sessions & checkouts, GitHub PRs, and worked flows.
 
 ## Based on Cyrus
 
@@ -34,13 +33,15 @@ pnpm test:packages:run
 
 The command is `jingbong` (`cyrus` still works as an alias). Package names,
 `CYRUS_*` environment variables and the `~/.cyrus` config directory are still
-inherited from Cyrus. The setup and configuration guides in
-[`docs/`](./docs) still apply:
+inherited from Cyrus. See [`docs/`](./docs) or [jingbong.dev/docs](https://jingbong.dev/docs/):
 
-- [Self-hosting guide](./docs/SELF_HOSTING.md)
-- [Git & GitHub setup](./docs/GIT_GITHUB.md)
-- [Configuration reference](./docs/CONFIG_FILE.md)
-- [Setup scripts](./docs/SETUP_SCRIPTS.md)
+- [Overview](./docs/index.md)
+- [How to interact](./docs/interacting.md)
+- [Skills & commands](./docs/skills.md)
+- [Sessions & checkouts](./docs/sessions.md)
+- [GitHub PRs](./docs/github.md)
+- [Worked flows](./docs/flows.md)
+- [Setup guide](./docs/setup.md)
 
 ## License
 

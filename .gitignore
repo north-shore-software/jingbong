@@ -8,6 +8,8 @@ yarn.lock
 
 # Build output
 dist/
+site/dist/
+site/.astro/
 
 tempdocs
 

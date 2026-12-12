@@ -57,9 +57,9 @@ A typical session flow:
 
 Choose validation by the actual changed behavior, not the size of the task or filenames. There is no end-to-end harness; for workflow changes, validate against a real Linear workspace when unit tests can't cover the behavior, and note what was checked in the PR.
 
-## Comment Mode (Jingbong)
+## Comment Mode & Sessions (Jingbong)
 
-Jingbong replies to `@jingbong` mentions in ordinary Linear comments instead of using Linear agent sessions. The code is in `packages/edge-worker/src/comment-mode/`; `CommentModeHandler.handleWebhook` runs before the other webhook handlers in `EdgeWorker.handleWebhook`. Comment sessions have IDs `cmt_<issueId>_<rootCommentId>` (`cyrus-core` `comment-sessions.ts`), and `LinearIssueTrackerService.createAgentActivity` posts their responses as thread replies. The bundled skills are in `packages/edge-worker/comment-skills/`. See `docs/USER_GUIDE.md` and `docs/SETUP_COMMENT_MODE.md`.
+Jingbong replies to `@jingbong` mentions in ordinary Linear comments (and GitHub PR comments/reviews) instead of using Linear agent sessions. The comment-mode code is in `packages/edge-worker/src/comment-mode/`; `CommentModeHandler.handleWebhook` runs before the other webhook handlers in `EdgeWorker.handleWebhook`. Each thread (or PR) owns a session-scoped checkout (`SessionCheckout`, `GitService.createSessionCheckout`) and posts replies via `CommentThreadActivitySink` (or `GitHubCommentService` on PRs). The bundled skills are in `packages/edge-worker/comment-skills/`. See `docs/` (`docs/index.md`, `docs/sessions.md`, `docs/setup.md`) and `.agents/sessions-and-checkouts.md`.
 
 ## Linear Webhooks Reference
 

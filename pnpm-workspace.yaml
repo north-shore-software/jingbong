@@ -11,6 +11,16 @@ onlyBuiltDependencies:
   - sharp
   - workerd
 
+supportedArchitectures:
+  os:
+    - darwin
+    - linux
+  cpu:
+    - arm64
+    - x64
+  libc:
+    - glibc
+
 overrides:
   # Keep the security floor within the 2.x API used by the current telemetry SDKs.
   '@opentelemetry/core': '>=2.8.0 <3'
