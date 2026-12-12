@@ -110,19 +110,11 @@ export class PromptScenario {
 
 	assignmentBased() {
 		this.input.isMentionTriggered = false;
-		this.input.isLabelBasedPromptRequested = false;
 		return this;
 	}
 
 	mentionTriggered() {
 		this.input.isMentionTriggered = true;
-		this.input.isLabelBasedPromptRequested = false;
-		return this;
-	}
-
-	labelBasedPromptCommand() {
-		this.input.isMentionTriggered = true;
-		this.input.isLabelBasedPromptRequested = true;
 		return this;
 	}
 

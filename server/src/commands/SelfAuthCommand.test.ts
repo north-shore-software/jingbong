@@ -74,7 +74,6 @@ const createMockApp = () => ({
 		load: vi.fn(),
 		update: vi.fn(),
 	},
-	getProxyUrl: vi.fn().mockReturnValue("https://proxy.example.com"),
 	logger: {
 		info: vi.fn(),
 		error: vi.fn(),

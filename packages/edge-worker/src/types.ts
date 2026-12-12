@@ -5,10 +5,6 @@ import type { Issue, JingbongAgentSession, Workspace } from "jingbong-core";
  * Events emitted by EdgeWorker
  */
 export interface EdgeWorkerEvents {
-	// Connection events (now includes token to identify which connection)
-	connected: (token: string) => void;
-	disconnected: (token: string, reason?: string) => void;
-
 	// Session events (now includes repository ID)
 	"session:started": (
 		issueId: string,

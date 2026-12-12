@@ -1,32 +1,20 @@
 /**
  * Per-platform default allowed-tool lists.
  *
- * These are the single source of truth for "what tools does Cyrus have access
- * to when a session is triggered by platform X". cyrus-hosted and any
- * self-host configuration imports these constants verbatim; the database
- * stores per-team overrides only, and falls back to these lists when a team
- * has not customized its allowed-tool set.
+ * Single source of truth for the default tools granted when a session is
+ * triggered from Linear or GitHub without explicit `linearAllowedTools` /
+ * `githubAllowedTools` or repository-level `allowedTools` overrides.
  *
- * Resolution is **additive only** — there is no implicit appending of
- * workspace MCP tools at runtime. Anything Cyrus needs (including
- * `mcp__linear`, `mcp__jingbong-tools`, and
- * read access to repository paths) is listed here explicitly. If you remove
- * a tool from this list, Cyrus loses access to it. If you add a tool here,
- * existing teams whose column equals the previous verbatim default will be
- * migrated forward; teams who have customized their list are left alone.
- *
- * The lists are intentionally maintained independently — sharing tools
- * between platforms is fine and expected, but the lists do not derive from
- * each other.
+ * Resolution is explicit — there is no implicit appending of workspace MCP
+ * tools at runtime. Anything Jingbong needs (including `mcp__linear` and
+ * `mcp__jingbong-tools`) is listed here explicitly.
  */
 
 /**
- * Default allowed tools for Linear-triggered agent sessions.
+ * Default allowed tools for Linear-triggered sessions.
  *
- * Linear sessions are full engineering sessions — Cyrus opens worktrees,
- * runs builds, edits files, and opens PRs. This list mirrors the full
- * Claude Agent SDK toolset plus the workspace MCP prefixes Cyrus needs
- * to read and write Linear state.
+ * Mirrors the full Claude Agent SDK toolset plus the workspace MCP prefixes
+ * needed to interact with Linear.
  */
 export const LINEAR_DEFAULT_ALLOWED_TOOLS = [
 	// File system

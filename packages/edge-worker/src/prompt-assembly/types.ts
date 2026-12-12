@@ -18,10 +18,10 @@ import type {
  * Output structure from buildPrompt - contains everything needed to start a Claude session
  */
 export interface PromptAssembly {
-	/** System prompt for Claude runner configuration (e.g., "builder", "debugger") */
+	/** System prompt appended to the runner configuration */
 	systemPrompt?: string;
 
-	/** The complete user prompt to send to Claude */
+	/** The complete user prompt to send to the runner */
 	userPrompt: string;
 
 	/** Metadata about what was assembled (for debugging and testing) */
@@ -53,8 +53,6 @@ export type PromptComponent =
  * Type of prompt builder used
  */
 export type PromptType =
-	| "label-based" // System prompt from labels (builder/debugger/etc)
-	| "label-based-prompt-command" // /label-based-prompt command
 	| "mention" // @mention triggered
 	| "fallback" // Default issue context
 	| "continuation"; // Existing session continuation
@@ -64,7 +62,7 @@ export type PromptType =
  */
 export interface PromptAssemblyInput {
 	// ===== Session Context =====
-	/** The Cyrus agent session */
+	/** The Jingbong agent session */
 	session: JingbongAgentSession;
 
 	/** Full issue details */
@@ -98,14 +96,11 @@ export interface PromptAssemblyInput {
 	/** Whether this is a new session (vs continuation) */
 	isNewSession: boolean;
 
-	/** Whether the Claude runner is actively streaming */
+	/** Whether the runner is actively streaming */
 	isStreaming: boolean;
 
 	/** Whether triggered by @mention */
 	isMentionTriggered?: boolean;
-
-	/** Whether /label-based-prompt command was used */
-	isLabelBasedPromptRequested?: boolean;
 
 	/** Agent session data (for mention-triggered prompts) */
 	agentSession?: WebhookAgentSession;

@@ -14,7 +14,7 @@ describe("AgentSessionManager.getSessionsByBaseBranch", () => {
 				return this;
 			},
 		} as any;
-		manager = new AgentSessionManager(undefined, undefined, noopLogger);
+		manager = new AgentSessionManager(noopLogger);
 	});
 
 	it("returns sessions tracking the specified base branch and repository", () => {

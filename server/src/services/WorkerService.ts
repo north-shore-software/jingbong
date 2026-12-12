@@ -172,21 +172,6 @@ export class WorkerService {
 			},
 		);
 
-		// Connection events
-		this.edgeWorker.on("connected", (token: string) => {
-			this.logger.success(
-				`Connected to proxy with token ending in ...${token.slice(-4)}`,
-			);
-		});
-
-		this.edgeWorker.on("disconnected", (token: string, reason?: string) => {
-			this.logger.error(
-				`Disconnected from proxy (token ...${token.slice(-4)}): ${
-					reason || "Unknown reason"
-				}`,
-			);
-		});
-
 		// Error events
 		this.edgeWorker.on("error", (error: Error) => {
 			this.logger.error(`EdgeWorker error: ${error.message}`);

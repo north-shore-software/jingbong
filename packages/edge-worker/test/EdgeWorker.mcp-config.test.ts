@@ -115,20 +115,17 @@ describe("EdgeWorker - jingbong-tools MCP Configuration", () => {
 		vi.restoreAllMocks();
 	});
 
-	it("should build jingbong-tools MCP config and create server with parentSessionId", () => {
-		const parentSessionId = "parent-session-123";
+	it("should build jingbong-tools MCP config and create server", () => {
 		const mcpConfig = (edgeWorker as any).mcpConfigService.buildMcpConfig(
 			mockRepository.id,
 			mockRepository.linearWorkspaceId,
-			parentSessionId,
+			"session-123",
 		);
 
 		expect(mcpConfig).toHaveProperty("jingbong-tools");
 		expect(createJingbongToolsServer).toHaveBeenCalledWith(
 			expect.any(Object),
-			expect.objectContaining({
-				parentSessionId,
-			}),
+			{},
 		);
 	});
 

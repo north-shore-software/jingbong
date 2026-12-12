@@ -70,12 +70,7 @@ function getMimeType(filename: string): string {
 /**
  * Options for creating Jingbong MCP tools
  */
-export interface JingbongToolsOptions {
-	/**
-	 * The ID of the current parent session (if any)
-	 */
-	parentSessionId?: string;
-}
+export type JingbongToolsOptions = Record<string, never>;
 
 /**
  * Create a standard MCP SDK server with Jingbong tools.

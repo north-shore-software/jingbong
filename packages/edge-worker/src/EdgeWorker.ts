@@ -18,7 +18,6 @@ import {
 } from "jingbong-claude-runner";
 import { CodexRunner } from "jingbong-codex-runner";
 import type {
-	AgentActivityCreateInput,
 	AgentEvent,
 	AgentRunnerConfig,
 	AgentSessionCreatedWebhook,
@@ -87,7 +86,6 @@ import {
 	type JingbongToolsOptions,
 } from "jingbong-mcp-tools";
 import { OpenCodeRunner } from "jingbong-opencode-runner";
-import { ActivityPoster } from "./ActivityPoster.js";
 import { AgentSessionManager } from "./AgentSessionManager.js";
 import { AskUserQuestionHandler } from "./AskUserQuestionHandler.js";
 import { AttachmentService } from "./AttachmentService.js";
@@ -102,7 +100,6 @@ import type {
 } from "./comment-mode/types.js";
 import { EgressProxy } from "./EgressProxy.js";
 import { GitService } from "./GitService.js";
-import { GlobalSessionRegistry } from "./GlobalSessionRegistry.js";
 import { McpConfigService } from "./McpConfigService.js";
 import { PromptBuilder } from "./PromptBuilder.js";
 import type {
@@ -184,7 +181,6 @@ export class EdgeWorker extends EventEmitter {
 	private persistenceManager: PersistenceManager;
 	private sharedApplicationServer: SharedApplicationServer;
 	private jingbongHome: string;
-	private globalSessionRegistry: GlobalSessionRegistry; // Centralized session storage across all repositories
 	private configPath?: string; // Path to config.json file
 	/** @internal - Exposed for testing only */
 	public repositoryRouter: RepositoryRouter; // Repository routing and selection
@@ -212,7 +208,6 @@ export class EdgeWorker extends EventEmitter {
 	private toolPermissionResolver: ToolPermissionResolver;
 	private mcpConfigService: McpConfigService;
 	private runnerConfigBuilder: RunnerConfigBuilder;
-	private activityPoster: ActivityPoster;
 	private configManager: ConfigManager;
 	private promptBuilder: PromptBuilder;
 	private readonly jingbongToolsMcpEndpoint = "/mcp/jingbong-tools";
@@ -270,7 +265,6 @@ export class EdgeWorker extends EventEmitter {
 		this.gitHubCommentService = new GitHubCommentService();
 
 		// Initialize global session registry (centralized session storage)
-		this.globalSessionRegistry = new GlobalSessionRegistry();
 
 		// Initialize repository router with dependencies
 		const repositoryRouterDeps: RepositoryRouterDeps = {
@@ -405,34 +399,7 @@ export class EdgeWorker extends EventEmitter {
 		);
 
 		// Create single AgentSessionManager instance shared across all repositories
-		this.agentSessionManager = new AgentSessionManager(
-			(childSessionId: string) => {
-				this.logger.debug(
-					`Looking up parent session for child ${childSessionId}`,
-				);
-				const parentId =
-					this.globalSessionRegistry.getParentSessionId(childSessionId);
-				this.logger.debug(
-					`Child ${childSessionId} -> Parent ${parentId || "not found"}`,
-				);
-				return parentId;
-			},
-			async (parentSessionId, prompt, childSessionId) => {
-				const repoId = this.sessionRepositories.get(childSessionId);
-				const repo = repoId ? this.repositories.get(repoId) : undefined;
-				if (!repo) {
-					this.logger.error(
-						`No repository found for child session ${childSessionId}`,
-					);
-					return;
-				}
-				await this.handleResumeParentSession(
-					parentSessionId,
-					prompt,
-					childSessionId,
-				);
-			},
-		);
+		this.agentSessionManager = new AgentSessionManager(this.logger);
 
 		// Initialize repositories with path resolution
 		for (const repo of config.repositories) {
@@ -516,14 +483,12 @@ export class EdgeWorker extends EventEmitter {
 					  })
 					| undefined,
 			getJingbongToolsMcpUrl: () => this.getJingbongToolsMcpUrl(),
-			createJingbongToolsOptions: (parentSessionId) =>
-				this.createJingbongToolsOptions(parentSessionId),
+			createJingbongToolsOptions: () => this.createJingbongToolsOptions(),
 		});
 		this.runnerConfigBuilder = new RunnerConfigBuilder(
 			this.mcpConfigService,
 			this.runnerSelectionService,
 		);
-		this.activityPoster = new ActivityPoster(this.issueTrackers, this.logger);
 		this.configManager = new ConfigManager(
 			this.config,
 			this.logger,
@@ -1933,107 +1898,6 @@ ${modeInstructions.join("\n")}`;
 	}
 
 	/**
-	 * Handle resuming a parent session when a child session completes
-	 * This is the core logic used by the resume parent session callback
-	 * Extracted to reduce duplication between constructor and addNewRepositories
-	 */
-	private async handleResumeParentSession(
-		parentSessionId: string,
-		prompt: string,
-		childSessionId: string,
-	): Promise<void> {
-		const log = this.logger.withContext({ sessionId: parentSessionId });
-		log.info(
-			`Child session completed, resuming parent session ${parentSessionId}`,
-		);
-
-		// Find parent session from the single session manager
-		log.debug(`Looking up parent session ${parentSessionId}`);
-		const parentSession = this.agentSessionManager.getSession(parentSessionId);
-		const parentRepoId = this.sessionRepositories.get(parentSessionId);
-		const parentRepo = parentRepoId
-			? this.repositories.get(parentRepoId)
-			: undefined;
-		const parentAgentSessionManager = this.agentSessionManager;
-
-		if (!parentSession || !parentRepo) {
-			log.error(
-				`Parent session ${parentSessionId} not found in any repository's agent session manager`,
-			);
-			return;
-		}
-
-		// Extract workspace ID once for all operations in this method
-		const parentWorkspaceId = requireLinearWorkspaceId(parentRepo);
-
-		log.debug(
-			`Found parent session - Issue: ${parentSession.issueId}, Workspace: ${parentSession.workspace.path}`,
-		);
-
-		// Get the child session to access its workspace path
-		const childSession = this.agentSessionManager.getSession(childSessionId);
-		const childWorkspaceDirs: string[] = [];
-		if (childSession) {
-			childWorkspaceDirs.push(childSession.workspace.path);
-			log.debug(
-				`Adding child workspace to parent allowed directories: ${childSession.workspace.path}`,
-			);
-		} else {
-			log.warn(
-				`Could not find child session ${childSessionId} to add workspace to parent allowed directories`,
-			);
-		}
-
-		await this.postParentResumeAcknowledgment(
-			parentSessionId,
-			parentWorkspaceId,
-		);
-
-		// Post thought showing child result receipt
-		// Use parent's issue tracker since we're posting to the parent's session
-		const issueTracker = this.issueTrackers.get(parentWorkspaceId);
-		if (issueTracker && childSession) {
-			const childIssueIdentifier =
-				childSession.issue?.identifier || childSession.issueId;
-			const resultThought = `Received result from sub-issue ${childIssueIdentifier}:\n\n---\n\n${prompt}\n\n---`;
-
-			await this.postActivityDirect(
-				issueTracker,
-				{
-					agentSessionId: parentSessionId,
-					content: { type: "thought", body: resultThought },
-				},
-				"child result receipt",
-			);
-		}
-
-		// Use centralized streaming check and routing logic
-		log.info(`Handling child result for parent session ${parentSessionId}`);
-		try {
-			await this.handlePromptWithStreamingCheck(
-				parentSession,
-				parentRepo,
-				parentSessionId,
-				parentAgentSessionManager,
-				prompt,
-				"", // No attachment manifest for child results
-				false, // Not a new session
-				childWorkspaceDirs, // Add child workspace directories to parent's allowed directories
-				"parent resume from child",
-				parentWorkspaceId,
-			);
-			log.info(
-				`Successfully handled child result for parent session ${parentSessionId}`,
-			);
-		} catch (error) {
-			log.error(`Failed to resume parent session ${parentSessionId}:`, error);
-			log.error(
-				`Error context - Parent issue: ${parentSession.issueId}, Repository: ${parentRepo.name}`,
-			);
-		}
-	}
-
-	/**
 	 * Detect workspace token changes and update all dependent services.
 	 *
 	 * When an OAuth token is refreshed (at least once per day), the new token is
@@ -2990,8 +2854,6 @@ ${modeInstructions.join("\n")}`;
 		];
 
 		const labels = await this.fetchIssueLabels(fullIssue);
-		const isLabelBasedPromptRequested =
-			!buildInitialPrompt && prompt.includes("/label-based-prompt");
 
 		const team = await fullIssue.team;
 		const syntheticAgentSession: WebhookAgentSession = {
@@ -3032,7 +2894,6 @@ ${modeInstructions.join("\n")}`;
 						isNewSession: true,
 						isStreaming: false,
 						isMentionTriggered: true,
-						isLabelBasedPromptRequested,
 						resolvedBaseBranches: workspace.resolvedBaseBranches,
 						linearWorkspaceId: workspaceId,
 					});
@@ -3639,30 +3500,6 @@ ${modeInstructions.join("\n")}`;
 	}
 
 	/**
-	 * Get connection status by repository ID
-	 */
-	getConnectionStatus(): Map<string, boolean> {
-		const status = new Map<string, boolean>();
-		// Single event transport is "connected" if it exists
-		if (this.linearEventTransport) {
-			// Mark all repositories as connected since they share the single transport
-			for (const repoId of this.repositories.keys()) {
-				status.set(repoId, true);
-			}
-		}
-		return status;
-	}
-
-	/**
-	 * Get event transport (for testing purposes)
-	 * @internal
-	 */
-	_getClientByToken(_token: string): any {
-		// Return the single shared event transport
-		return this.linearEventTransport;
-	}
-
-	/**
 	 * Get the server port
 	 */
 	getServerPort(): number {
@@ -3819,7 +3656,7 @@ ${modeInstructions.join("\n")}`;
 					context.prebuiltServer ||
 					createJingbongToolsServer(
 						context.linearClient,
-						this.createJingbongToolsOptions(context.parentSessionId),
+						this.createJingbongToolsOptions(),
 					);
 				this.mcpConfigService.clearPrebuiltServer(contextId);
 
@@ -3833,12 +3670,8 @@ ${modeInstructions.join("\n")}`;
 		);
 	}
 
-	private createJingbongToolsOptions(
-		parentSessionId?: string,
-	): JingbongToolsOptions {
-		return {
-			parentSessionId,
-		};
+	private createJingbongToolsOptions(): JingbongToolsOptions {
+		return {};
 	}
 
 	private getJingbongToolsMcpUrl(): string {
@@ -3967,7 +3800,7 @@ ${modeInstructions.join("\n")}`;
 		systemPrompt += this.buildAgentContextBlock();
 
 		// 3. Build issue context
-		const promptType = this.determinePromptType(input, false);
+		const promptType = this.determinePromptType(input);
 		// Build workspace repo paths map for prompt context.
 		// For multi-repo sessions, workspace.repoPaths maps each repo ID to its worktree.
 		// For single-repo sessions, use workspace.path as the worktree for the primary repo.
@@ -4091,20 +3924,8 @@ ${input.userComment}
 	/**
 	 * Determine the prompt type based on input flags and system prompt availability
 	 */
-	private determinePromptType(
-		input: PromptAssemblyInput,
-		hasSystemPrompt: boolean,
-	): PromptType {
-		if (input.isMentionTriggered && input.isLabelBasedPromptRequested) {
-			return "label-based-prompt-command";
-		}
-		if (input.isMentionTriggered) {
-			return "mention";
-		}
-		if (hasSystemPrompt) {
-			return "label-based";
-		}
-		return "fallback";
+	private determinePromptType(input: PromptAssemblyInput): PromptType {
+		return input.isMentionTriggered ? "mention" : "fallback";
 	}
 
 	/**
@@ -4584,10 +4405,6 @@ ${input.userComment}
 		// Serialize Agent Session state - flat structure from single ASM
 		const serializedState = this.agentSessionManager.serializeState();
 
-		// Serialize child to parent agent session mapping from GlobalSessionRegistry
-		const registryState = this.globalSessionRegistry.serializeState();
-		const childToParentAgentSession = registryState.childToParentMap;
-
 		// Serialize issue to repository cache from RepositoryRouter
 		const issueRepositoryCache = Object.fromEntries(
 			this.repositoryRouter.getIssueRepositoryCache().entries(),
@@ -4601,7 +4418,6 @@ ${input.userComment}
 		return {
 			agentSessions: serializedState.sessions,
 			agentSessionEntries: serializedState.entries,
-			childToParentAgentSession,
 			issueRepositoryCache,
 			commentThreadToSession,
 			prToSession,
@@ -4684,17 +4500,6 @@ ${input.userComment}
 			);
 		}
 
-		// Restore child to parent agent session mapping into GlobalSessionRegistry
-		if (state.childToParentAgentSession) {
-			const entries = Object.entries(state.childToParentAgentSession);
-			for (const [childId, parentId] of entries) {
-				this.globalSessionRegistry.setParentSession(childId, parentId);
-			}
-			this.logger.debug(
-				`Restored ${entries.length} child-to-parent agent session mappings`,
-			);
-		}
-
 		// Restore issue to repository cache in RepositoryRouter
 		// Handles migration from old Record<string, string> to Record<string, string[]>
 		if (state.issueRepositoryCache) {
@@ -4709,31 +4514,6 @@ ${input.userComment}
 				`Restored ${cache.size} issue-to-repository cache mappings`,
 			);
 		}
-	}
-
-	/**
-	 * Post an activity directly via an issue tracker instance.
-	 * Consolidates try/catch and success/error logging for EdgeWorker call sites
-	 * that already have the issueTracker and agentSessionId resolved.
-	 *
-	 * @returns The activity ID when resolved, `null` otherwise.
-	 */
-	private async postActivityDirect(
-		issueTracker: IIssueTrackerService,
-		input: AgentActivityCreateInput,
-		label: string,
-	): Promise<string | null> {
-		return this.activityPoster.postActivityDirect(issueTracker, input, label);
-	}
-
-	private async postParentResumeAcknowledgment(
-		sessionId: string,
-		linearWorkspaceId: string,
-	): Promise<void> {
-		return this.activityPoster.postParentResumeAcknowledgment(
-			sessionId,
-			linearWorkspaceId,
-		);
 	}
 
 	/**

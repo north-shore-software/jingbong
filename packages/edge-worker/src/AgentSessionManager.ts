@@ -92,26 +92,10 @@ export class AgentSessionManager extends EventEmitter {
 	// deferred tools like ToolSearch, where a tool_use and its tool_result can
 	// arrive back-to-back in the same microtask batch).
 	private messageProcessingQueues: Map<string, Promise<void>> = new Map();
-	private getParentSessionId?: (childSessionId: string) => string | undefined;
-	private resumeParentSession?: (
-		parentSessionId: string,
-		prompt: string,
-		childSessionId: string,
-	) => Promise<void>;
 
-	constructor(
-		getParentSessionId?: (childSessionId: string) => string | undefined,
-		resumeParentSession?: (
-			parentSessionId: string,
-			prompt: string,
-			childSessionId: string,
-		) => Promise<void>,
-		logger?: ILogger,
-	) {
+	constructor(logger?: ILogger) {
 		super();
 		this.logger = logger ?? createLogger({ component: "AgentSessionManager" });
-		this.getParentSessionId = getParentSessionId;
-		this.resumeParentSession = resumeParentSession;
 	}
 
 	/**
@@ -370,22 +354,6 @@ export class AgentSessionManager extends EventEmitter {
 			}
 		}
 
-		// Handle child session completion. A session held open for pending
-		// work is not done yet: the wakeup or background task will stream more
-		// messages in, ending in another result. Resuming the parent now would
-		// hand it a non-final result and resume it again later, so defer the
-		// callback to the result that actually ends the session.
-		const parentSessionId = this.getParentSessionId?.(sessionId);
-		if (parentSessionId && this.resumeParentSession) {
-			if (pendingWork) {
-				log.info(
-					`Child session has pending work; deferring parent ${parentSessionId} resume until the session finishes`,
-				);
-			} else {
-				await this.handleChildSessionCompletion(sessionId, resultMessage);
-			}
-		}
-
 		log.info(`Session completed (subtype: ${resultMessage.subtype})`);
 	}
 
@@ -415,48 +383,6 @@ export class AgentSessionManager extends EventEmitter {
 
 	requestSessionStop(linearAgentActivitySessionId: string): void {
 		this.stopRequestedSessions.add(linearAgentActivitySessionId);
-	}
-
-	/**
-	 * Handle child session completion and resume parent
-	 */
-	private async handleChildSessionCompletion(
-		sessionId: string,
-		resultMessage: SDKResultMessage,
-	): Promise<void> {
-		const log = this.sessionLog(sessionId);
-		if (!this.getParentSessionId || !this.resumeParentSession) {
-			return;
-		}
-
-		const parentAgentSessionId = this.getParentSessionId(sessionId);
-
-		if (!parentAgentSessionId) {
-			log.error(`No parent session ID found for child session`);
-			return;
-		}
-
-		log.info(
-			`Child session completed, resuming parent ${parentAgentSessionId}`,
-		);
-
-		try {
-			const childResult =
-				"result" in resultMessage
-					? resultMessage.result
-					: "No result available";
-			const promptToParent = `Child agent session ${sessionId} completed with result:\n\n${childResult}`;
-
-			await this.resumeParentSession(
-				parentAgentSessionId,
-				promptToParent,
-				sessionId,
-			);
-
-			log.info(`Successfully resumed parent session ${parentAgentSessionId}`);
-		} catch (error) {
-			log.error(`Failed to resume parent session:`, error);
-		}
 	}
 
 	/**
