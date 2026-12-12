@@ -27,7 +27,6 @@ jingbong
 - **`jingbong self-auth-linear`** - Authorize a Linear workspace with your own OAuth app
 - **`jingbong self-add-repo [url] [workspace]`** - Clone a repository and add it to the configuration
 - **`jingbong check-tokens`** - Check the status of all Linear tokens
-- **`jingbong refresh-token`** - Refresh a Linear token (needs `PROXY_URL`)
 
 You can add repositories while Jingbong is running; it watches
 `~/.cyrus/config.json` and picks up the change.

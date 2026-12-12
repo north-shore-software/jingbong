@@ -8,22 +8,14 @@ import { LinearClient } from "@linear/sdk";
 import type {
 	McpServerConfig,
 	SDKMessage,
-	SessionStore,
 	WarmQuery,
 } from "cyrus-claude-runner";
 import {
 	buildBaseSessionEnv,
 	ClaudeRunner,
-	HttpSessionStore,
 	normalizeMcpHttpTransport,
 } from "cyrus-claude-runner";
-import { getCyrusAppUrl } from "cyrus-cloudflare-tunnel-client";
 import { CodexRunner } from "cyrus-codex-runner";
-import {
-	ConfigUpdater,
-	ensureGhTokenResolver,
-	ensureGitHubCredentialHelper,
-} from "cyrus-config-updater";
 import type {
 	AgentActivityCreateInput,
 	AgentEvent,
@@ -56,7 +48,6 @@ import type {
 import {
 	AgentActivityContentType,
 	createLogger,
-	GitHubTokenStore,
 	isContentUpdateMessage,
 	isIssueAssignedWebhook,
 	isIssueCommentMentionWebhook,
@@ -106,7 +97,6 @@ import {
 } from "cyrus-linear-event-transport";
 import {
 	type CyrusToolsOptions,
-	createCodexMessagePublisher,
 	createCyrusToolsServer,
 } from "cyrus-mcp-tools";
 import { OpenCodeRunner } from "cyrus-opencode-runner";
@@ -206,12 +196,9 @@ export class EdgeWorker extends EventEmitter {
 	private gitHubEventTransport: GitHubEventTransport | null = null; // GitHub event transport for forwarded GitHub webhooks
 	private gitHubAppTokenProvider: GitHubAppTokenProvider | null = null; // Self-hosted GitHub App token minting
 	private gitHubCommentService: GitHubCommentService; // Service for posting comments back to GitHub PRs
-	private configUpdater: ConfigUpdater | null = null; // Single config updater for configuration updates
 	private persistenceManager: PersistenceManager;
 	private sharedApplicationServer: SharedApplicationServer;
 	private cyrusHome: string;
-	/** Per-org GitHub App installation tokens pushed by cyrus-hosted (lazy file-backed reads) */
-	private githubTokenStore: GitHubTokenStore;
 	private globalSessionRegistry: GlobalSessionRegistry; // Centralized session storage across all repositories
 	private configPath?: string; // Path to config.json file
 	/** @internal - Exposed for testing only */
@@ -259,14 +246,6 @@ export class EdgeWorker extends EventEmitter {
 	/** CA cert path for MITM TLS termination (passed per-session env, not process.env) */
 	private egressCaCertPath: string | null = null;
 	/**
-	 * Remote SessionStore that mirrors Claude SDK transcripts to the Cyrus
-	 * hosted control plane. Enabled when all three of `CYRUS_APP_URL`,
-	 * `CYRUS_API_KEY`, and `CYRUS_TEAM_ID` are set — used by any Claude
-	 * runner spawned from this worker so transcripts survive ephemeral
-	 * worktrees and are resumable from any host.
-	 */
-	private claudeSessionStore: SessionStore | null = null;
-	/**
 	 * Tracks recently processed issue-update webhook keys to prevent
 	 * duplicate deliveries from Linear's at-least-once delivery.
 	 * Key format: `${createdAt}:${issueId}`
@@ -297,44 +276,10 @@ export class EdgeWorker extends EventEmitter {
 		super();
 		this.config = EdgeWorker.normalizeConfigPaths(config);
 		this.cyrusHome = config.cyrusHome;
-		this.githubTokenStore = new GitHubTokenStore(this.cyrusHome);
 		this.logger = createLogger({ component: "EdgeWorker" });
 		this.persistenceManager = new PersistenceManager(
 			join(this.cyrusHome, "state"),
 		);
-
-		// Mirror Claude SDK session transcripts to the hosted control plane
-		// when CYRUS_API_KEY (proof of team ownership) and CYRUS_TEAM_ID
-		// (which team the transcripts belong to) are configured. The
-		// destination URL defaults to DEFAULT_CYRUS_APP_URL but can be
-		// overridden via CYRUS_APP_URL for preview environments. If either
-		// of the required vars is missing the store stays null and the SDK
-		// falls back to local JSONL only. Operators can also opt out
-		// explicitly by setting CYRUS_DISABLE_REMOTE_SESSION_STORE=1, which
-		// keeps transcripts local even when the vars above are present.
-		const sessionStoreBaseUrl = getCyrusAppUrl();
-		const sessionStoreApiKey = process.env.CYRUS_API_KEY;
-		const sessionStoreTeamId = process.env.CYRUS_TEAM_ID;
-		const sessionStoreDisabled = this.isRemoteSessionStoreDisabled();
-		if (!sessionStoreDisabled && sessionStoreApiKey && sessionStoreTeamId) {
-			this.claudeSessionStore = new HttpSessionStore({
-				baseUrl: sessionStoreBaseUrl,
-				apiKey: sessionStoreApiKey,
-				teamId: sessionStoreTeamId,
-				logger: this.logger,
-			});
-			this.logger.info(
-				`[SessionStore] Mirroring Claude sessions to ${sessionStoreBaseUrl} for team ${sessionStoreTeamId}`,
-			);
-		} else if (
-			sessionStoreDisabled &&
-			sessionStoreApiKey &&
-			sessionStoreTeamId
-		) {
-			this.logger.info(
-				"[SessionStore] Remote session store disabled via CYRUS_DISABLE_REMOTE_SESSION_STORE; transcripts will stay local.",
-			);
-		}
 
 		// Initialize GitHub comment service for posting replies to GitHub PRs
 		this.gitHubCommentService = new GitHubCommentService();
@@ -621,25 +566,6 @@ export class EdgeWorker extends EventEmitter {
 	 * Start the edge worker
 	 */
 	async start(): Promise<void> {
-		// If cyrus-hosted has pushed per-org GitHub App tokens previously, make
-		// sure the git credential helper and the per-invocation gh token
-		// resolver are wired up (idempotent). Covers the case where the
-		// process restarted after the helper config was wiped.
-		if (existsSync(this.githubTokenStore.filePath)) {
-			try {
-				ensureGitHubCredentialHelper(this.cyrusHome);
-				ensureGhTokenResolver(this.cyrusHome);
-				this.logger.info(
-					"✅ GitHub auth scripts configured from existing token store",
-				);
-			} catch (error) {
-				this.logger.warn(
-					"Failed to configure GitHub auth scripts on startup (non-fatal):",
-					error instanceof Error ? error : new Error(String(error)),
-				);
-			}
-		}
-
 		// Load persisted state for each repository
 		await this.loadPersistedState();
 
@@ -792,24 +718,6 @@ export class EdgeWorker extends EventEmitter {
 		// for webhook URL verification to succeed.
 		this.registerGitHubEventTransport();
 
-		// 3. Create and register ConfigUpdater (both platforms)
-		this.configUpdater = new ConfigUpdater(
-			this.sharedApplicationServer.getFastifyInstance(),
-			this.cyrusHome,
-			() => process.env.CYRUS_API_KEY || "",
-		);
-
-		// Register config update routes
-		this.configUpdater.register();
-
-		this.logger.info("✅ Config updater registered");
-		this.logger.info(
-			"   Routes: /api/update/cyrus-config, /api/update/cyrus-env,",
-		);
-		this.logger.info(
-			"           /api/update/repository, /api/update/test-mcp, /api/update/configure-mcp",
-		);
-
 		// 3. Register MCP endpoint for cyrus-tools on the same Fastify server/port
 		await this.registerCyrusToolsMcpEndpoint();
 		// 4. Register /status endpoint for process activity monitoring
@@ -949,22 +857,14 @@ export class EdgeWorker extends EventEmitter {
 	 */
 	/**
 	 * Resolve a GitHub API token from (in priority order):
-	 * 1. Org-matched installation token from the local token store (pushed by
-	 *    cyrus-hosted via /api/update/github-tokens — multi-org support)
-	 * 2. Forwarded installation token from CYHOST (cloud/proxy mode)
-	 * 3. Self-minted installation token from GitHub App credentials (self-hosted)
-	 * 4. Personal access token from GITHUB_TOKEN env var (fallback)
+	 * 1. Forwarded installation token on the webhook event
+	 * 2. Self-minted installation token from GitHub App credentials
+	 * 3. Personal access token from GITHUB_TOKEN env var (fallback)
 	 */
 	private async resolveGitHubToken(
 		event: GitHubWebhookEvent,
-		repository?: RepositoryConfig,
+		_repository?: RepositoryConfig,
 	): Promise<string | undefined> {
-		if (repository?.githubUrl) {
-			const storedToken = this.githubTokenStore.getTokenForRepoUrl(
-				repository.githubUrl,
-			);
-			if (storedToken) return storedToken;
-		}
 		if (event.installationToken) return event.installationToken;
 		if (this.gitHubAppTokenProvider) {
 			try {
@@ -1916,7 +1816,6 @@ ${modeInstructions.join("\n")}`;
 
 		// Clear event transport (no explicit cleanup needed, routes are removed when server stops)
 		this.linearEventTransport = null;
-		this.configUpdater = null;
 		this.mcpConfigService.clearAllContexts();
 		this.cyrusToolsMcpSessions.removeAllListeners();
 		this.cyrusToolsMcpRegistered = false;
@@ -3869,14 +3768,8 @@ ${modeInstructions.join("\n")}`;
 		config: AgentRunnerConfig,
 	): IAgentRunner {
 		switch (runnerType) {
-			case "claude": {
-				// Inject the hosted SessionStore at the last moment so it only
-				// attaches to Claude runners (the field is Claude-specific).
-				const claudeConfig = this.claudeSessionStore
-					? { ...config, sessionStore: this.claudeSessionStore }
-					: config;
-				return new ClaudeRunner(claudeConfig, this.isWarmSessionsEnabled());
-			}
+			case "claude":
+				return new ClaudeRunner(config, this.isWarmSessionsEnabled());
 			case "gemini":
 				return new GeminiRunner(config);
 			case "codex":
@@ -4170,15 +4063,8 @@ ${modeInstructions.join("\n")}`;
 	}
 
 	private createCyrusToolsOptions(parentSessionId?: string): CyrusToolsOptions {
-		const publisherKey = process.env.CYRUS_API_KEY?.trim();
 		const options: CyrusToolsOptions = {
 			parentSessionId,
-			postMessageToCodex: publisherKey
-				? createCodexMessagePublisher({
-						baseUrl: getCyrusAppUrl(),
-						apiKey: publisherKey,
-					})
-				: undefined,
 			onSessionCreated: (childSessionId: string, parentId: string) => {
 				this.handleChildSessionMapping(childSessionId, parentId);
 			},
@@ -4763,14 +4649,6 @@ ${input.userComment}
 			strictMcpConfig: this.config.strictMcpConfig,
 			linearWorkspaceId,
 			cyrusHome: this.cyrusHome,
-			// Org-matched GitHub App installation token (pushed by cyrus-hosted):
-			// exposed to the session as GH_TOKEN / CYRUS_GH_TOKEN so `gh` and
-			// other tools authenticate against this repo's org. Undefined when
-			// no token store entry matches — zero behavior change for self-host
-			// users without the token file.
-			githubToken: repository.githubUrl
-				? this.githubTokenStore.getTokenForRepoUrl(repository.githubUrl)
-				: undefined,
 			sessionMode: effectiveSessionMode,
 			hiddenEnv,
 			gitMetadataDirectories,
@@ -4962,22 +4840,6 @@ ${input.userComment}
 	 */
 	private isWarmSessionsEnabled(): boolean {
 		const raw = process.env.CYRUS_ENABLE_WARM_SESSIONS;
-		if (!raw) return false;
-		const v = raw.toLowerCase().trim();
-		return v === "1" || v === "true";
-	}
-
-	/**
-	 * Whether the remote Claude session store is explicitly disabled.
-	 *
-	 * The remote store mirrors SDK transcripts to the Cyrus hosted control
-	 * plane and is on by default whenever `CYRUS_APP_URL`, `CYRUS_API_KEY`,
-	 * and `CYRUS_TEAM_ID` are all set. Operators can opt out — without
-	 * unsetting those vars (which other features depend on) — by setting
-	 * `CYRUS_DISABLE_REMOTE_SESSION_STORE=1` (or `=true`).
-	 */
-	private isRemoteSessionStoreDisabled(): boolean {
-		const raw = process.env.CYRUS_DISABLE_REMOTE_SESSION_STORE;
 		if (!raw) return false;
 		const v = raw.toLowerCase().trim();
 		return v === "1" || v === "true";

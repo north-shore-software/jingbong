@@ -1,4 +1,3 @@
-import { getCyrusAppUrl } from "cyrus-cloudflare-tunnel-client";
 import type { EdgeWorkerConfig, Issue, RepositoryConfig } from "cyrus-core";
 import type { GitService } from "cyrus-edge-worker";
 import { EdgeWorker } from "cyrus-edge-worker";
@@ -22,11 +21,10 @@ function parseBooleanEnv(value: string | undefined): boolean | undefined {
 }
 
 /**
- * Service responsible for EdgeWorker and Cloudflare tunnel management
+ * Service responsible for EdgeWorker lifecycle management
  */
 export class WorkerService {
 	private edgeWorker: EdgeWorker | null = null;
-	private setupWaitingServer: any = null; // SharedApplicationServer instance during setup waiting mode
 	private isShuttingDown = false;
 
 	constructor(
@@ -49,111 +47,6 @@ export class WorkerService {
 	 */
 	getServerPort(): number {
 		return this.edgeWorker?.getServerPort() || DEFAULT_SERVER_PORT;
-	}
-
-	/**
-	 * Start setup waiting mode - server infrastructure only, no EdgeWorker
-	 * Used after initial authentication while waiting for server configuration
-	 */
-	async startSetupWaitingMode(): Promise<void> {
-		await this.startPreWorkerServer({
-			headerLine: "⏳ Waiting for configuration from server...",
-			footerLines: (appUrl) => [
-				"Your Jingbong instance is ready to receive configuration.",
-				`Complete setup at: ${appUrl}/onboarding`,
-			],
-		});
-	}
-
-	/**
-	 * Start idle mode - server infrastructure only, no EdgeWorker
-	 * Used after onboarding when no repositories are configured
-	 */
-	async startIdleMode(): Promise<void> {
-		await this.startPreWorkerServer({
-			headerLine: "⏸️  No repositories configured",
-			footerLines: (appUrl) =>
-				process.env.LINEAR_CLIENT_ID
-					? ["Add a repository with: jingbong self-add-repo <git-url>"]
-					: [
-							`Waiting for repository configuration from ${appUrl}`,
-							`Add repositories at: ${appUrl}/repos`,
-						],
-		});
-	}
-
-	/**
-	 * Shared infrastructure for modes that run the config-update server without
-	 * an EdgeWorker (setup-waiting, idle). Only the banner text differs between
-	 * modes, so callers supply just the mode-specific lines.
-	 */
-	private async startPreWorkerServer(banner: {
-		headerLine: string;
-		footerLines: (appUrl: string) => string[];
-	}): Promise<void> {
-		const { SharedApplicationServer } = await import("cyrus-edge-worker");
-		const { ConfigUpdater } = await import("cyrus-config-updater");
-
-		const isExternalHost =
-			process.env.CYRUS_HOST_EXTERNAL?.toLowerCase().trim() === "true";
-		const serverPort = parsePort(
-			process.env.CYRUS_SERVER_PORT,
-			DEFAULT_SERVER_PORT,
-		);
-		const serverHost = isExternalHost ? "0.0.0.0" : "localhost";
-
-		this.setupWaitingServer = new SharedApplicationServer(
-			serverPort,
-			serverHost,
-		);
-		this.setupWaitingServer.initializeFastify();
-
-		const configUpdater = new ConfigUpdater(
-			this.setupWaitingServer.getFastifyInstance(),
-			this.cyrusHome,
-			() => process.env.CYRUS_API_KEY || "",
-		);
-		configUpdater.register();
-
-		this.logger.info("✅ Config updater registered");
-		this.logger.info(
-			"   Routes: /api/update/cyrus-config, /api/update/cyrus-env,",
-		);
-		this.logger.info(
-			"           /api/update/repository, /api/update/test-mcp, /api/update/configure-mcp",
-		);
-
-		// Starts Cloudflare tunnel too, if CLOUDFLARE_TOKEN is set.
-		await this.setupWaitingServer.start();
-
-		this.logger.raw("");
-		this.logger.divider(70);
-		this.logger.info(banner.headerLine);
-		this.logger.info(`🔗 Server running on port ${serverPort}`);
-
-		if (process.env.CLOUDFLARE_TOKEN) {
-			this.logger.info("🌩️  Cloudflare tunnel: Active");
-		}
-
-		this.logger.info("📡 Config updater: Ready");
-		this.logger.raw("");
-		for (const line of banner.footerLines(getCyrusAppUrl())) {
-			this.logger.info(line);
-		}
-		this.logger.divider(70);
-	}
-
-	/**
-	 * Stop the setup waiting mode or idle mode server
-	 * Must be called before starting EdgeWorker to avoid port conflicts
-	 */
-	async stopWaitingServer(): Promise<void> {
-		if (this.setupWaitingServer) {
-			this.logger.info("🛑 Stopping waiting server...");
-			await this.setupWaitingServer.stop();
-			this.setupWaitingServer = null;
-			this.logger.info("✅ Waiting server stopped");
-		}
 	}
 
 	/**
@@ -182,11 +75,10 @@ export class WorkerService {
 		// EdgeWorkerConfig = EdgeConfig & EdgeWorkerRuntimeConfig, so the whole
 		// file config is spread first: every persisted field flows through to
 		// the EdgeWorker automatically, and a newly added EdgeConfig field can
-		// never be silently dropped at startup again (that bit us with
-		// `strictMcpConfig` — CYPACK-1478). Only fields that need env-var
-		// precedence, computed values, or call-parameter overrides may be
-		// assigned explicitly below the spread; plain pass-throughs must NOT be
-		// listed here.
+		// never be silently dropped at startup again. Only fields that need
+		// env-var precedence, computed values, or call-parameter overrides may
+		// be assigned explicitly below the spread; plain pass-throughs must NOT
+		// be listed here.
 		const config: EdgeWorkerConfig = {
 			...edgeConfig,
 			version: this.version,
@@ -310,12 +202,6 @@ export class WorkerService {
 		this.isShuttingDown = true;
 
 		this.logger.info("\nShutting down edge worker...");
-
-		// Stop setup waiting mode server if still running
-		if (this.setupWaitingServer) {
-			await this.setupWaitingServer.stop();
-			this.setupWaitingServer = null;
-		}
 
 		// Stop edge worker (includes stopping shared application server and Cloudflare tunnel)
 		if (this.edgeWorker) {

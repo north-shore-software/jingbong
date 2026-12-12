@@ -39,11 +39,8 @@
 	"license": "Apache-2.0",
 	"dependencies": {
 		"@linear/sdk": "^64.0.0",
-		"@sentry/node": "^10.65.0",
 		"commander": "^14.0.2",
 		"cyrus-claude-runner": "workspace:*",
-		"cyrus-cloudflare-tunnel-client": "workspace:*",
-		"cyrus-config-updater": "workspace:*",
 		"cyrus-core": "workspace:*",
 		"cyrus-edge-worker": "workspace:*",
 		"dotenv": "^16.5.0",

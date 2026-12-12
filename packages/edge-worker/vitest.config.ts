@@ -41,10 +41,6 @@ export default defineConfig({
 				__dirname,
 				"../simple-agent-runner/src/index.ts",
 			),
-			"cyrus-config-updater": path.resolve(
-				__dirname,
-				"../config-updater/src/index.ts",
-			),
 			"cyrus-linear-event-transport": path.resolve(
 				__dirname,
 				"../linear-event-transport/src/index.ts",

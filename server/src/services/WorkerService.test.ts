@@ -29,10 +29,6 @@ vi.mock("cyrus-edge-worker", () => ({
 	}),
 }));
 
-vi.mock("cyrus-cloudflare-tunnel-client", () => ({
-	getCyrusAppUrl: vi.fn(),
-}));
-
 const { WorkerService } = await import("./WorkerService.js");
 
 const repository: RepositoryConfig = {

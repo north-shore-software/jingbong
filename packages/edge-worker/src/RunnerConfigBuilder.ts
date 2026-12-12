@@ -20,9 +20,6 @@ import type {
 } from "cyrus-core";
 import { buildOpenCodeStateRoot } from "cyrus-opencode-runner";
 import { buildIntentToAddHook } from "./hooks/IntentToAddHook.js";
-import { buildPrMarkerHook } from "./hooks/PrMarkerHook.js";
-import { appendBrowserUseAddendum } from "./prompts/browserUsePromptAddendum.js";
-import { appendCloudRuntimeAddendum } from "./prompts/cloudRuntimePromptAddendum.js";
 import { appendGitHubCliMediaAddendum } from "./prompts/githubCliMediaPromptAddendum.js";
 
 /**
@@ -221,7 +218,6 @@ export class RunnerConfigBuilder {
 					...this.buildStopHook(log),
 					PostToolUse: [
 						...(screenshotHooks.PostToolUse ?? []),
-						...(buildPrMarkerHook(log).PostToolUse ?? []),
 						...(buildIntentToAddHook(log).PostToolUse ?? []),
 					],
 				};
@@ -320,11 +316,7 @@ export class RunnerConfigBuilder {
 			mcpConfigPath,
 			mcpConfig,
 			strictMcpConfig: input.strictMcpConfig ?? true,
-			appendSystemPrompt: appendCloudRuntimeAddendum(
-				appendGitHubCliMediaAddendum(
-					appendBrowserUseAddendum(input.systemPrompt),
-				),
-			),
+			appendSystemPrompt: appendGitHubCliMediaAddendum(input.systemPrompt),
 			// Priority order: label override > repository config > global default
 			model: finalModel,
 			fallbackModel:

@@ -1,4 +1,3 @@
-import { getCyrusAppUrl } from "cyrus-cloudflare-tunnel-client";
 import type { EdgeConfig } from "cyrus-core";
 import { BaseCommand } from "./ICommand.js";
 
@@ -51,9 +50,6 @@ export class StartCommand extends BaseCommand {
 			if (error.message?.includes("CLOUDFLARE_TOKEN")) {
 				this.logger.info("\n💡 Cloudflare tunnel requires:");
 				this.logger.info("   - CLOUDFLARE_TOKEN environment variable");
-				this.logger.info(
-					`   - Get your token from: ${getCyrusAppUrl()}/onboarding`,
-				);
 			} else if (error.message?.includes("Failed to connect")) {
 				this.logger.info("\n💡 Connection issues can occur when:");
 				this.logger.info("   - Linear OAuth tokens have expired");
