@@ -1,1 +1,1 @@
-export { getDefaultWorktreesDir } from "jingbong-core";
+export { getDefaultWorktreesDir } from "jingbong-shared";

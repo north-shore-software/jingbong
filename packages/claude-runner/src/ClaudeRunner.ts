@@ -22,14 +22,14 @@ import {
 	type StopHookInput,
 } from "@anthropic-ai/claude-agent-sdk";
 import dotenv from "dotenv";
-import type { AgentPendingWork, AskUserQuestionInput } from "jingbong-core";
+import type { AgentPendingWork, AskUserQuestionInput } from "jingbong-shared";
 import {
 	createLogger,
 	type IAgentRunner,
 	type ILogger,
 	LogLevel,
 	StreamingPrompt,
-} from "jingbong-core";
+} from "jingbong-shared";
 import { ClaudeMessageFormatter, type IMessageFormatter } from "./formatter.js";
 import { buildHomeDirectoryDisallowedTools } from "./home-directory-restrictions.js";
 import {

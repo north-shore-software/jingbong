@@ -1,0 +1,313 @@
+import type { EdgeWorkerConfig, RunnerType } from "jingbong-shared";
+
+export class RunnerSelectionService {
+	private config: EdgeWorkerConfig;
+
+	constructor(config: EdgeWorkerConfig) {
+		this.config = config;
+	}
+
+	/**
+	 * Update the internal config reference (e.g. after hot-reload).
+	 */
+	setConfig(config: EdgeWorkerConfig): void {
+		this.config = config;
+	}
+
+	/**
+	 * Determine the default runner type.
+	 *
+	 * Priority:
+	 * 1. Explicit `defaultRunner` in config
+	 * 2. Auto-detect from available provider credentials (if exactly one runner has keys)
+	 * 3. Fall back to "claude"
+	 */
+	public getDefaultRunner(): RunnerType {
+		if (this.config.defaultRunner) {
+			return this.config.defaultRunner;
+		}
+
+		// Auto-detect from environment: if exactly one runner's API key is set, use it
+		const available: Array<RunnerType> = [];
+		if (process.env.CLAUDE_CODE_OAUTH_TOKEN || process.env.ANTHROPIC_API_KEY) {
+			available.push("claude");
+		}
+		if (process.env.OPENAI_API_KEY) {
+			available.push("codex");
+		}
+
+		if (available.length === 1 && available[0]) {
+			return available[0];
+		}
+
+		return "claude";
+	}
+
+	/**
+	 * Resolve default model for a given runner from config with sensible built-in defaults.
+	 */
+	public getDefaultModelForRunner(runnerType: RunnerType): string | undefined {
+		if (runnerType === "claude") {
+			return (
+				this.config.claudeDefaultModel || this.config.defaultModel || "opus"
+			);
+		}
+		if (runnerType === "opencode") {
+			return this.config.opencodeDefaultModel;
+		}
+		return this.config.codexDefaultModel || "gpt-5.5";
+	}
+
+	/**
+	 * Resolve default fallback model for a given runner from config with sensible built-in defaults.
+	 * Supports legacy Claude fallback key for backwards compatibility.
+	 */
+	public getDefaultFallbackModelForRunner(
+		runnerType: RunnerType,
+	): string | undefined {
+		if (runnerType === "claude") {
+			return (
+				this.config.claudeDefaultFallbackModel ||
+				this.config.defaultFallbackModel ||
+				"sonnet"
+			);
+		}
+		if (runnerType === "codex") {
+			return "gpt-5.2-codex";
+		}
+		if (runnerType === "opencode") {
+			return this.config.opencodeDefaultFallbackModel;
+		}
+		return "gpt-5";
+	}
+
+	/**
+	 * Parse a bracketed tag from issue description.
+	 *
+	 * Supports escaped brackets (`\\[tag=value\\]`) which Linear can emit.
+	 */
+	public parseDescriptionTag(
+		description: string,
+		tagName: string,
+	): string | undefined {
+		const escapedTag = tagName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		const pattern = new RegExp(
+			`\\\\?\\[${escapedTag}=([a-zA-Z0-9_.:/-]+)\\\\?\\]`,
+			"i",
+		);
+		const match = description.match(pattern);
+		return match?.[1];
+	}
+
+	/**
+	 * Determine runner type and model using labels + issue description tags.
+	 *
+	 * Supported description tags:
+	 * - [agent=claude|codex|opencode]
+	 * - [model=<model-name>]
+	 *
+	 * Supported Linear label selectors:
+	 * - <provider>/<model>, where provider is claude, codex, or openai
+	 * - opencode/<provider>/<model> for OpenCode provider-qualified models
+	 *
+	 * Precedence:
+	 * 1. Description tags override labels
+	 * 2. Provider/model labels override separate agent or model labels
+	 * 3. Agent labels override model labels
+	 * 4. Model labels can infer agent type
+	 * 5. Defaults to configured/default runner
+	 */
+	public determineRunnerSelection(
+		labels: string[],
+		issueDescription?: string,
+	): {
+		runnerType: RunnerType;
+		modelOverride?: string;
+		fallbackModelOverride?: string;
+	} {
+		const normalizedLabels = (labels || []).map((label) => label.toLowerCase());
+		const normalizedDescription = issueDescription || "";
+		const descriptionAgentTagRaw = this.parseDescriptionTag(
+			normalizedDescription,
+			"agent",
+		);
+		const descriptionModelTagRaw = this.parseDescriptionTag(
+			normalizedDescription,
+			"model",
+		);
+
+		const defaultModelByRunner: Record<RunnerType, string | undefined> = {
+			claude: this.getDefaultModelForRunner("claude"),
+			codex: this.getDefaultModelForRunner("codex"),
+			opencode: this.getDefaultModelForRunner("opencode"),
+		};
+		const defaultFallbackByRunner: Record<RunnerType, string | undefined> = {
+			claude: this.getDefaultFallbackModelForRunner("claude"),
+			codex: this.getDefaultFallbackModelForRunner("codex"),
+			opencode: this.getDefaultFallbackModelForRunner("opencode"),
+		};
+
+		const isCodexModel = (model: string): boolean =>
+			/gpt-[a-z0-9.-]*codex$/i.test(model) || /^gpt-[a-z0-9.-]+$/i.test(model);
+
+		const isOpenCodeProviderModel = (model: string): boolean =>
+			/^[a-z0-9_.-]+\/[a-z0-9_.:/-]+$/i.test(model);
+
+		const inferRunnerFromModel = (model?: string): RunnerType | undefined => {
+			if (!model) return undefined;
+			const normalizedModel = model.toLowerCase();
+			if (
+				this.config.inferOpenCodeRunnerFromProviderModel &&
+				isOpenCodeProviderModel(normalizedModel)
+			) {
+				return "opencode";
+			}
+			if (
+				normalizedModel === "fable" ||
+				normalizedModel === "opus" ||
+				normalizedModel === "sonnet" ||
+				normalizedModel === "haiku" ||
+				normalizedModel.startsWith("claude")
+			) {
+				return "claude";
+			}
+			if (isCodexModel(normalizedModel)) return "codex";
+			return undefined;
+		};
+
+		const inferFallbackModel = (
+			model: string,
+			runnerType: RunnerType,
+		): string | undefined => {
+			const normalizedModel = model.toLowerCase();
+			if (runnerType === "claude") {
+				if (normalizedModel === "fable") return "opus";
+				if (normalizedModel === "opus") return "sonnet";
+				if (normalizedModel === "sonnet") return "haiku";
+				// Keep haiku fallback on sonnet for retry behavior
+				if (normalizedModel === "haiku") return "sonnet";
+				return "sonnet";
+			}
+			if (runnerType === "opencode") {
+				return defaultFallbackByRunner.opencode;
+			}
+			if (isCodexModel(normalizedModel)) {
+				return "gpt-5.2-codex";
+			}
+			return "gpt-5";
+		};
+
+		const resolveRunnerFromName = (name?: string): RunnerType | undefined => {
+			if (!name) return undefined;
+			if (name === "opencode") return "opencode";
+			if (name === "codex" || name === "openai") return "codex";
+			if (name === "claude") return "claude";
+			return undefined;
+		};
+
+		const resolveAgentFromLabel = (
+			lowercaseLabels: string[],
+		): RunnerType | undefined => {
+			if (lowercaseLabels.includes("opencode")) {
+				return "opencode";
+			}
+			if (
+				lowercaseLabels.includes("codex") ||
+				lowercaseLabels.includes("openai")
+			) {
+				return "codex";
+			}
+			if (lowercaseLabels.includes("claude")) {
+				return "claude";
+			}
+			return undefined;
+		};
+
+		const resolveProviderModelFromLabel = (
+			lowercaseLabels: string[],
+		): { runnerType: RunnerType; model: string } | undefined => {
+			for (const label of lowercaseLabels) {
+				const opencodeMatch = label.match(
+					/^opencode\/([a-z0-9_.-]+\/[a-z0-9_.:/-]+)$/i,
+				);
+				if (opencodeMatch?.[1]) {
+					return { runnerType: "opencode", model: opencodeMatch[1] };
+				}
+
+				const match = label.match(/^([a-z0-9_.-]+)\/([a-z0-9_.:/-]+)$/i);
+				if (!match?.[1] || !match[2]) continue;
+
+				const runnerType = resolveRunnerFromName(match[1]);
+				if (runnerType === "opencode") {
+					return { runnerType, model: label };
+				}
+				if (runnerType) {
+					return { runnerType, model: match[2] };
+				}
+			}
+			return undefined;
+		};
+
+		const resolveModelFromLabel = (
+			lowercaseLabels: string[],
+		): string | undefined => {
+			const codexModelLabel = lowercaseLabels.find((label) =>
+				isCodexModel(label),
+			);
+			if (codexModelLabel) {
+				return codexModelLabel;
+			}
+
+			if (lowercaseLabels.includes("fable")) return "fable";
+			if (lowercaseLabels.includes("opus")) return "opus";
+			if (lowercaseLabels.includes("sonnet")) return "sonnet";
+			if (lowercaseLabels.includes("haiku")) return "haiku";
+
+			return undefined;
+		};
+
+		const agentFromDescription = descriptionAgentTagRaw?.toLowerCase();
+		const resolvedAgentFromDescription =
+			resolveRunnerFromName(agentFromDescription);
+		const providerModelFromLabels =
+			resolveProviderModelFromLabel(normalizedLabels);
+		const resolvedAgentFromLabels = resolveAgentFromLabel(normalizedLabels);
+
+		const modelFromDescription = descriptionModelTagRaw;
+		const modelFromLabels =
+			providerModelFromLabels?.model || resolveModelFromLabel(normalizedLabels);
+		const explicitModel = modelFromDescription || modelFromLabels;
+
+		const runnerType: RunnerType =
+			resolvedAgentFromDescription ||
+			providerModelFromLabels?.runnerType ||
+			resolvedAgentFromLabels ||
+			inferRunnerFromModel(explicitModel) ||
+			this.getDefaultRunner();
+
+		// If an explicit agent conflicts with model's implied runner, keep the agent and reset model.
+		const modelRunner = inferRunnerFromModel(explicitModel);
+		let modelOverride = explicitModel;
+		if (modelOverride && modelRunner && modelRunner !== runnerType) {
+			modelOverride = undefined;
+		}
+
+		const resolvedModelOverride =
+			modelOverride ||
+			defaultModelByRunner[runnerType] ||
+			this.getDefaultModelForRunner(runnerType);
+
+		let fallbackModelOverride = resolvedModelOverride
+			? inferFallbackModel(resolvedModelOverride, runnerType)
+			: undefined;
+		if (!fallbackModelOverride) {
+			fallbackModelOverride = defaultFallbackByRunner[runnerType];
+		}
+
+		return {
+			runnerType,
+			modelOverride: resolvedModelOverride,
+			fallbackModelOverride,
+		};
+	}
+}

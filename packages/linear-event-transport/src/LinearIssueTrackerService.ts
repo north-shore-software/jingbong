@@ -47,8 +47,8 @@ import type {
 	Team,
 	User,
 	WorkflowState,
-} from "jingbong-core";
-import { createLogger, type ILogger } from "jingbong-core";
+} from "jingbong-shared";
+import { createLogger, type ILogger } from "jingbong-shared";
 import { LinearEventTransport } from "./LinearEventTransport.js";
 
 /**

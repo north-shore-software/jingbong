@@ -1,7 +1,11 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { EventEmitter } from "node:events";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { createLogger, type ILogger, ipMatchesAllowlist } from "jingbong-core";
+import {
+	createLogger,
+	type ILogger,
+	ipMatchesAllowlist,
+} from "jingbong-shared";
 import type {
 	GitHubEventTransportConfig,
 	GitHubEventTransportEvents,

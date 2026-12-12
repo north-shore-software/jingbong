@@ -1,0 +1,57 @@
+{
+	"name": "jingbong-worker",
+	"version": "1.0.1",
+	"description": "Jingbong worker engine for processing Linear issues and GitHub PRs",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/north-shore-software/jingbong.git",
+		"directory": "packages/worker"
+	},
+	"type": "module",
+	"main": "dist/index.js",
+	"types": "dist/index.d.ts",
+	"files": [
+		"dist",
+		"prompts",
+		"comment-skills"
+	],
+	"scripts": {
+		"build": "tsgo && pnpm run copy-prompts",
+		"copy-prompts": "cp -r prompts dist/",
+		"dev": "tsgo --watch",
+		"test": "vitest",
+		"test:run": "vitest run",
+		"test:watch": "vitest --watch",
+		"test:coverage": "vitest --coverage",
+		"typecheck": "tsgo --noEmit"
+	},
+	"dependencies": {
+		"@anthropic-ai/claude-agent-sdk": "0.3.281",
+		"@linear/sdk": "^64.0.0",
+		"chokidar": "^4.0.3",
+		"jingbong-claude-runner": "workspace:*",
+		"jingbong-cloudflare-tunnel-client": "workspace:*",
+		"jingbong-codex-runner": "workspace:*",
+		"jingbong-shared": "workspace:*",
+		"jingbong-github-event-transport": "workspace:*",
+		"jingbong-linear-event-transport": "workspace:*",
+		"jingbong-mcp-tools": "workspace:*",
+		"jingbong-opencode-runner": "workspace:*",
+		"fastify": "^5.12.7",
+		"fastify-mcp": "^2.1.0",
+		"file-type": "^21.3.2",
+		"ignore": "^7.0.5",
+		"node-forge": "https://codeload.github.com/digitalbazaar/forge/tar.gz/ceba34402e329f0365134f23fe19898756527d65"
+	},
+	"devDependencies": {
+		"@types/node": "^20.0.0",
+		"@types/node-forge": "^1.3.14",
+		"@typescript/native-preview": "7.0.0-dev.20260707.2",
+		"@vitest/coverage-v8": "^4.1.12",
+		"axios": "^1.20.0",
+		"vitest": "^4.1.12",
+		"vitest-mock-extended": "^3.1.0"
+	},
+	"private": true,
+	"license": "Apache-2.0"
+}

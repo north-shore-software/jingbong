@@ -98,7 +98,7 @@ select via issue labels / `[agent=...]` / `[model=...]` description selectors):
 | `GITHUB_BOT_USERNAME` | *(required for writable sessions)* | GitHub App bot username (without `[bot]`). |
 
 The bundled skills (`cp`, `opt`, `build`) live in
-`packages/edge-worker/comment-skills/`.
+`packages/worker/comment-skills/`.
 
 ## Files Jingbong writes
 

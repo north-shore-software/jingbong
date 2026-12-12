@@ -4,8 +4,12 @@ import {
 	type LinearWebhookPayload,
 } from "@linear/sdk/webhooks";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import type { IAgentEventTransport } from "jingbong-core";
-import { createLogger, type ILogger, ipMatchesAllowlist } from "jingbong-core";
+import type { IAgentEventTransport } from "jingbong-shared";
+import {
+	createLogger,
+	type ILogger,
+	ipMatchesAllowlist,
+} from "jingbong-shared";
 import type {
 	LinearEventTransportConfig,
 	LinearEventTransportEvents,

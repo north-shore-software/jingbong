@@ -8,7 +8,7 @@ import type {
 	AgentRunnerConfig,
 	AgentSessionInfo,
 	SDKMessage,
-} from "jingbong-core";
+} from "jingbong-shared";
 import type { JingbongSandboxFilesystem } from "./config/sandboxPolicy.js";
 
 export type CodexConfigValue =

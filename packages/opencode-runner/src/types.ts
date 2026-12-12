@@ -2,7 +2,7 @@ import type {
 	AgentRunnerConfig,
 	AgentSessionInfo,
 	SDKMessage,
-} from "jingbong-core";
+} from "jingbong-shared";
 
 export type OpenCodeJsonEvent =
 	| OpenCodeStepStartEvent

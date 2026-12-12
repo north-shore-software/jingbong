@@ -1,4 +1,4 @@
-import type { IMessageFormatter } from "jingbong-core";
+import type { IMessageFormatter } from "jingbong-shared";
 
 type ToolInput = Record<string, unknown>;
 

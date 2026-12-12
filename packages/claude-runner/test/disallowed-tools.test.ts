@@ -1,5 +1,5 @@
 import * as claudeCode from "@anthropic-ai/claude-agent-sdk";
-import { createLogger, LogLevel } from "jingbong-core";
+import { createLogger, LogLevel } from "jingbong-shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ClaudeRunner } from "../src/ClaudeRunner";
 import type { ClaudeRunnerConfig } from "../src/types";

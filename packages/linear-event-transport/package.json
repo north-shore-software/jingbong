@@ -22,7 +22,7 @@
 	},
 	"dependencies": {
 		"@linear/sdk": "^64.0.0",
-		"jingbong-core": "workspace:*",
+		"jingbong-shared": "workspace:*",
 		"fastify": "^5.12.7"
 	},
 	"devDependencies": {

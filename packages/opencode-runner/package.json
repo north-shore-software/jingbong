@@ -21,7 +21,7 @@
 		"typecheck": "tsgo --noEmit"
 	},
 	"dependencies": {
-		"jingbong-core": "workspace:*"
+		"jingbong-shared": "workspace:*"
 	},
 	"devDependencies": {
 		"@types/node": "^20.0.0",

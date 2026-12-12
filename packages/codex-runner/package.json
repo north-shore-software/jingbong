@@ -23,7 +23,7 @@
 	"dependencies": {
 		"@openai/codex": "^0.159.2",
 		"@openai/codex-sdk": "^0.159.2",
-		"jingbong-core": "workspace:*"
+		"jingbong-shared": "workspace:*"
 	},
 	"devDependencies": {
 		"@types/node": "^20.0.0",

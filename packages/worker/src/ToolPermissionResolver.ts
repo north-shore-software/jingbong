@@ -1,0 +1,280 @@
+import { getReadOnlyTools } from "jingbong-claude-runner";
+import type {
+	EdgeWorkerConfig,
+	ILogger,
+	RepositoryConfig,
+} from "jingbong-shared";
+import {
+	GITHUB_DEFAULT_ALLOWED_TOOLS,
+	LINEAR_DEFAULT_ALLOWED_TOOLS,
+} from "jingbong-shared";
+
+/** Prompt type used for label-based tool/prompt selection */
+export type PromptType = "debugger" | "builder" | "scoper" | "orchestrator";
+
+/** Session checkout/execution mode */
+export type SessionMode = "readonly" | "writable";
+
+/** Tools always disallowed in read-only sessions */
+export const READ_ONLY_DISALLOWED_TOOLS = [
+	"Edit",
+	"Write",
+	"NotebookEdit",
+	"Bash",
+] as const;
+
+/** Tools always disallowed in isolated writable sessions (Jingbong pushes/opens PRs itself) */
+export const WRITABLE_DISALLOWED_TOOLS = [
+	"Bash(git push:*)",
+	"Bash(gh:*)",
+] as const;
+
+/** Default allowed toolset for isolated writable sessions (no MCP tools) */
+export const WRITABLE_DEFAULT_ALLOWED_TOOLS = [
+	"Read",
+	"Glob",
+	"Grep",
+	"Edit",
+	"Write",
+	"Bash",
+	"TodoWrite",
+	"WebFetch",
+	"WebSearch",
+] as const;
+
+const FALLBACK_READ_ONLY_TOOLS = [
+	"Read(**)",
+	"WebFetch",
+	"WebSearch",
+	"TaskCreate",
+	"TaskUpdate",
+	"TaskGet",
+	"TaskList",
+	"Task",
+	"ListAgents",
+	"Skill",
+	"Monitor",
+	"LSP",
+	"ToolSearch",
+] as const;
+
+/**
+ * Unified tool permission resolver for issue and webhook-triggered sessions.
+ *
+ * The resolver is **additive only**: it never appends or strips tools after
+ * the explicit list is chosen. The per-platform defaults live in jingbong-shared
+ * (`LINEAR_DEFAULT_ALLOWED_TOOLS`, `GITHUB_DEFAULT_ALLOWED_TOOLS`) and include workspace MCP prefixes
+ * (`mcp__linear`, `mcp__jingbong-tools`, etc.) explicitly. Callers that want a
+ * tighter list pass `linearAllowedTools` / `githubAllowedTools` on `EdgeWorkerConfig`, or set repo-level
+ * `allowedTools`. The repo override is a verbatim replacement, not an
+ * intersection.
+ */
+export class ToolPermissionResolver {
+	private config: EdgeWorkerConfig;
+	private logger: ILogger;
+
+	constructor(config: EdgeWorkerConfig, logger: ILogger) {
+		this.config = config;
+		this.logger = logger;
+	}
+
+	/**
+	 * Update the internal config reference (e.g. after hot-reload).
+	 */
+	setConfig(config: EdgeWorkerConfig): void {
+		this.config = config;
+	}
+
+	/**
+	 * Build allowed tools list for Linear-triggered sessions.
+	 *
+	 * Accepts a single repository or an array for multi-repo sessions. For
+	 * multiple repositories the result is the **union** of each repo's
+	 * resolved list (per-repo presets resolved first, then unioned). When no
+	 * repos are passed, falls back to the workspace `linearAllowedTools`
+	 * (or the Linear platform default when neither is set).
+	 */
+	public buildAllowedTools(
+		repositories: RepositoryConfig | RepositoryConfig[],
+		promptType?: PromptType,
+		sessionMode?: SessionMode,
+	): string[] {
+		if (sessionMode === "readonly") {
+			const readOnly = getReadOnlyTools();
+			const base = Array.isArray(readOnly)
+				? readOnly
+				: FALLBACK_READ_ONLY_TOOLS;
+			return [...new Set([...base, "Glob", "Grep"])];
+		}
+
+		const repoArray = Array.isArray(repositories)
+			? repositories
+			: [repositories];
+
+		if (sessionMode === "writable") {
+			const hasExplicitRepoTools = repoArray.some(
+				(r) => Array.isArray(r.allowedTools) && r.allowedTools.length > 0,
+			);
+			if (!hasExplicitRepoTools) {
+				return [...WRITABLE_DEFAULT_ALLOWED_TOOLS];
+			}
+			const perRepoTools = repoArray.map((repo) =>
+				this.buildAllowedToolsForRepo(repo, promptType).filter(
+					(t) => !t.startsWith("mcp__"),
+				),
+			);
+			return [...new Set(perRepoTools.flat())];
+		}
+
+		if (repoArray.length === 0) {
+			const baseTools =
+				this.config.linearAllowedTools &&
+				this.config.linearAllowedTools.length > 0
+					? this.config.linearAllowedTools
+					: [...LINEAR_DEFAULT_ALLOWED_TOOLS];
+			return [...new Set(baseTools)];
+		}
+
+		const perRepoTools = repoArray.map((repo) =>
+			this.buildAllowedToolsForRepo(repo, promptType),
+		);
+		const unionTools = [...new Set(perRepoTools.flat())];
+
+		const repoNames = repoArray.map((r) => r.name).join(", ");
+		this.logger.debug(
+			`Linear tool selection for [${repoNames}]: ${unionTools.length} tools (union of ${repoArray.length} repo(s))`,
+		);
+		return unionTools;
+	}
+
+	/**
+	 * Build allowed tools list for GitHub-triggered sessions.
+	 *
+	 * GitHub `@mentions` target a single repository via a single PR, so this
+	 * does not perform multi-repo union — it expects exactly one repo. When
+	 * the workspace defines `githubAllowedTools` it is used as the global
+	 * default for resolution (in place of `linearAllowedTools`); otherwise
+	 * we fall back to `GITHUB_DEFAULT_ALLOWED_TOOLS`. Per-repository
+	 * `allowedTools` overrides still take precedence — same priority chain
+	 * as Linear, just with a different platform default at the bottom.
+	 */
+	public buildGithubAllowedTools(
+		repository: RepositoryConfig,
+		promptType?: PromptType,
+	): string[] {
+		const platformDefault =
+			this.config.githubAllowedTools &&
+			this.config.githubAllowedTools.length > 0
+				? this.config.githubAllowedTools
+				: [...GITHUB_DEFAULT_ALLOWED_TOOLS];
+
+		const originalDefault = this.config.linearAllowedTools;
+		this.config.linearAllowedTools = platformDefault;
+		try {
+			return this.buildAllowedTools(repository, promptType);
+		} finally {
+			this.config.linearAllowedTools = originalDefault;
+		}
+	}
+
+	/**
+	 * Resolve allowed tools for a single repository (Linear/GitHub priority
+	 * chain — chat sessions go through `buildChatAllowedTools`).
+	 */
+	private buildAllowedToolsForRepo(
+		repository: RepositoryConfig,
+		_promptType?: PromptType,
+	): string[] {
+		// Priority order:
+		// 1. Repository-level allowed tools (verbatim — no platform-default
+		//    merging; if the operator narrows the list, they get the narrow
+		//    list).
+		if (repository.allowedTools && repository.allowedTools.length > 0) {
+			return repository.allowedTools;
+		}
+		// 2. Workspace default allowed tools (the platform default the
+		//    surrounding `buildAllowedTools` / `buildGithubAllowedTools`
+		//    swapped in, if any).
+		if (
+			this.config.linearAllowedTools &&
+			this.config.linearAllowedTools.length > 0
+		) {
+			return this.config.linearAllowedTools;
+		}
+		// 3. Final fallback — Linear platform default.
+		return [...LINEAR_DEFAULT_ALLOWED_TOOLS];
+	}
+
+	/**
+	 * Build disallowed tools list from repository and global config.
+	 * Accepts a single repository or an array for multi-repo sessions.
+	 * For multiple repositories, the result is the intersection — a tool is only
+	 * disallowed if ALL repositories disallow it.
+	 */
+	public buildDisallowedTools(
+		repositories: RepositoryConfig | RepositoryConfig[],
+		promptType?: PromptType,
+		sessionMode?: SessionMode,
+	): string[] {
+		const repoArray = Array.isArray(repositories)
+			? repositories
+			: [repositories];
+
+		const withModeDenies = (tools: string[]): string[] => {
+			if (sessionMode === "readonly") {
+				return [...new Set([...tools, ...READ_ONLY_DISALLOWED_TOOLS])];
+			}
+			if (sessionMode === "writable") {
+				return [...new Set([...tools, ...WRITABLE_DISALLOWED_TOOLS])];
+			}
+			return tools;
+		};
+
+		if (repoArray.length === 0) {
+			return withModeDenies(this.config.defaultDisallowedTools || []);
+		}
+
+		const perRepoTools = repoArray.map((repo) =>
+			this.buildDisallowedToolsForRepo(repo, promptType),
+		);
+
+		let intersection: string[];
+		if (perRepoTools.length === 1) {
+			intersection = perRepoTools[0]!;
+		} else {
+			const firstSet = new Set(perRepoTools[0]!);
+			intersection = [...firstSet].filter((tool) =>
+				perRepoTools.every((repoTools) => repoTools.includes(tool)),
+			);
+		}
+
+		const result = withModeDenies(intersection);
+		if (result.length > 0) {
+			const repoNames = repoArray.map((r) => r.name).join(", ");
+			this.logger.debug(
+				`Disallowed tools for [${repoNames}]: ${result.length} tools (intersection of ${repoArray.length} repo(s))`,
+			);
+		}
+
+		return result;
+	}
+
+	/**
+	 * Resolve disallowed tools for a single repository.
+	 */
+	private buildDisallowedToolsForRepo(
+		repository: RepositoryConfig,
+		_promptType?: PromptType,
+	): string[] {
+		// 1. Repository-level disallowed tools
+		if (repository.disallowedTools) {
+			return repository.disallowedTools;
+		}
+		// 2. Global default disallowed tools
+		if (this.config.defaultDisallowedTools) {
+			return this.config.defaultDisallowedTools;
+		}
+		// 3. No defaults for disallowedTools
+		return [];
+	}
+}

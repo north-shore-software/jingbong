@@ -15,9 +15,9 @@ import type {
 	SpawnOptions,
 	WarmQuery,
 } from "@anthropic-ai/claude-agent-sdk";
-import type { ILogger, OnAskUserQuestion } from "jingbong-core";
+import type { ILogger, OnAskUserQuestion } from "jingbong-shared";
 
-export type { OnAskUserQuestion } from "jingbong-core";
+export type { OnAskUserQuestion } from "jingbong-shared";
 
 /**
  * Output format configuration for structured outputs

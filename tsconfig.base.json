@@ -20,8 +20,8 @@
 		"noFallthroughCasesInSwitch": true,
 		"noUncheckedIndexedAccess": true,
 		"paths": {
-			"jingbong-core": ["./packages/core"],
-			"jingbong-edge-worker": ["./packages/edge-worker"],
+			"jingbong-shared": ["./packages/shared"],
+			"jingbong-worker": ["./packages/worker"],
 			"jingbong-claude-runner": ["./packages/claude-runner"],
 			"jingbong-codex-runner": ["./packages/codex-runner"],
 			"jingbong-opencode-runner": ["./packages/opencode-runner"],

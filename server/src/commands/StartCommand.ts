@@ -1,4 +1,4 @@
-import type { EdgeConfig } from "jingbong-core";
+import type { EdgeConfig } from "jingbong-shared";
 import { BaseCommand } from "./ICommand.js";
 
 /**

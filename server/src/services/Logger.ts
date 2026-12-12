@@ -4,10 +4,10 @@ import {
 	type LogContext,
 	type LogEventAttributes,
 	type LogLevel,
-} from "jingbong-core";
+} from "jingbong-shared";
 
-// Re-export LogLevel from jingbong-core so existing consumers don't break
-export { LogLevel } from "jingbong-core";
+// Re-export LogLevel from jingbong-shared so existing consumers don't break
+export { LogLevel } from "jingbong-shared";
 
 /**
  * Logger configuration options

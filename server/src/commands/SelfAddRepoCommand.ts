@@ -8,7 +8,7 @@ import {
 	DEFAULT_CONFIG_FILENAME,
 	type EdgeConfig,
 	migrateEdgeConfig,
-} from "jingbong-core";
+} from "jingbong-shared";
 import { getDefaultReposDir } from "../utils/getDefaultReposDir.js";
 import { getDefaultWorktreesDir } from "../utils/getDefaultWorktreesDir.js";
 import { BaseCommand } from "./ICommand.js";

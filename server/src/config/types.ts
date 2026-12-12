@@ -1,4 +1,4 @@
-import type { EdgeConfig } from "jingbong-core";
+import type { EdgeConfig } from "jingbong-shared";
 
 /**
  * Linear credentials obtained from OAuth flow
@@ -18,6 +18,6 @@ export interface Workspace {
 }
 
 /**
- * Re-export EdgeConfig from jingbong-core for convenience
+ * Re-export EdgeConfig from jingbong-shared for convenience
  */
 export type { EdgeConfig };

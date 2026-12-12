@@ -11,7 +11,7 @@ import type {
 	SDKMessage,
 	SDKResultMessage,
 	SDKUserMessage,
-} from "jingbong-core";
+} from "jingbong-shared";
 import {
 	buildOpenCodeConfig,
 	buildOpenCodeRuntimeEnv,

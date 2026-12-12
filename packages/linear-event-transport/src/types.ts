@@ -3,7 +3,7 @@
  */
 
 import type { FastifyInstance } from "fastify";
-import type { AgentEvent } from "jingbong-core";
+import type { AgentEvent } from "jingbong-shared";
 
 /**
  * Configuration for LinearEventTransport

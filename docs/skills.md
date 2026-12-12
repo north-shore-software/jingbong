@@ -237,5 +237,5 @@ A skill's YAML frontmatter controls how Jingbong runs it:
 - Optional flags: `args: required`, `thread: new`, `open-questions: threads`,
   `thread-context: yes`.
 
-See the bundled skills in `packages/edge-worker/comment-skills/` for complete
+See the bundled skills in `packages/worker/comment-skills/` for complete
 examples.

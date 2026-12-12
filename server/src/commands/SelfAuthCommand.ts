@@ -6,7 +6,7 @@ import {
 	DEFAULT_CONFIG_FILENAME,
 	type EdgeConfig,
 	migrateEdgeConfig,
-} from "jingbong-core";
+} from "jingbong-shared";
 import open from "open";
 import { BaseCommand } from "./ICommand.js";
 
@@ -68,9 +68,7 @@ export class SelfAuthCommand extends BaseCommand {
 			if (process.env.CLOUDFLARE_TOKEN) {
 				this.logger.info("Starting cloudflare tunnel...");
 
-				const { SharedApplicationServer } = await import(
-					"jingbong-edge-worker"
-				);
+				const { SharedApplicationServer } = await import("jingbong-worker");
 				const sharedApplicationServer = new SharedApplicationServer(
 					this.callbackPort,
 					baseUrl,

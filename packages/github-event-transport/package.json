@@ -21,7 +21,7 @@
 		"test:run": "vitest run"
 	},
 	"dependencies": {
-		"jingbong-core": "workspace:*",
+		"jingbong-shared": "workspace:*",
 		"fastify": "^5.12.7"
 	},
 	"devDependencies": {

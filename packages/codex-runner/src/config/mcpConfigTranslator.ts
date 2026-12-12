@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { McpServerConfig } from "jingbong-core";
+import type { McpServerConfig } from "jingbong-shared";
 import type { CodexConfigOverrides } from "../types.js";
 
 const CODEX_MCP_DOCS_URL = "https://platform.openai.com/docs/docs-mcp";

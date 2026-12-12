@@ -3,8 +3,8 @@ import {
 	EdgeConfigSchema,
 	type EdgeWorkerConfig,
 	type RepositoryConfig,
-} from "jingbong-core";
-import type { GitService } from "jingbong-edge-worker";
+} from "jingbong-shared";
+import type { GitService } from "jingbong-worker";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConfigService } from "./ConfigService.js";
 import type { Logger } from "./Logger.js";
@@ -16,7 +16,7 @@ const edgeWorkerInstances: Array<{
 	start: ReturnType<typeof vi.fn>;
 }> = [];
 
-vi.mock("jingbong-edge-worker", () => ({
+vi.mock("jingbong-worker", () => ({
 	EdgeWorker: vi.fn().mockImplementation(function (config: EdgeWorkerConfig) {
 		const instance = {
 			config,

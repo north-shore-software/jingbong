@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, watch } from "node:fs";
 import { join } from "node:path";
 import dotenv from "dotenv";
-import { GitService } from "jingbong-edge-worker";
+import { GitService } from "jingbong-worker";
 import { ConfigService } from "./services/ConfigService.js";
 import { Logger } from "./services/Logger.js";
 import { WorkerService } from "./services/WorkerService.js";

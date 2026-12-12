@@ -1,4 +1,4 @@
-import type { SDKAssistantMessage, SDKUserMessage } from "jingbong-core";
+import type { SDKAssistantMessage, SDKUserMessage } from "jingbong-shared";
 import { describe, expect, it } from "vitest";
 import type { NormalizedCodexEvent } from "../src/backend/types.js";
 import {

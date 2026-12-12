@@ -1,1 +1,1 @@
-export { getDefaultReposDir } from "jingbong-core";
+export { getDefaultReposDir } from "jingbong-shared";

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { migrateEdgeConfig } from "jingbong-core";
+import { migrateEdgeConfig } from "jingbong-shared";
 import type { EdgeConfig } from "../config/types.js";
 import type { Logger } from "./Logger.js";
 

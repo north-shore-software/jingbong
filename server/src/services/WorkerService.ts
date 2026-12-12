@@ -1,6 +1,10 @@
-import type { EdgeWorkerConfig, Issue, RepositoryConfig } from "jingbong-core";
-import type { GitService } from "jingbong-edge-worker";
-import { EdgeWorker } from "jingbong-edge-worker";
+import type {
+	EdgeWorkerConfig,
+	Issue,
+	RepositoryConfig,
+} from "jingbong-shared";
+import type { GitService } from "jingbong-worker";
+import { EdgeWorker } from "jingbong-worker";
 import { DEFAULT_SERVER_PORT, parsePort } from "../config/constants.js";
 import type { ConfigService } from "./ConfigService.js";
 import type { Logger } from "./Logger.js";

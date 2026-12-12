@@ -1,7 +1,7 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LINEAR_DEFAULT_ALLOWED_TOOLS } from "jingbong-core";
+import { LINEAR_DEFAULT_ALLOWED_TOOLS } from "jingbong-shared";
 import { describe, expect, it } from "vitest";
 import { buildOpenCodeConfig, buildOpenCodeRuntimeEnv } from "../src/config.js";
 

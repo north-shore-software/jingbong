@@ -11,7 +11,7 @@ import type {
 	SDKAssistantMessage,
 	SDKResultMessage,
 	SDKUserMessage,
-} from "jingbong-core";
+} from "jingbong-shared";
 import { describe, expect, it, vi } from "vitest";
 import { OpenCodeRunner } from "../src/OpenCodeRunner.js";
 

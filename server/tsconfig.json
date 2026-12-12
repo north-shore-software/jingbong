@@ -5,11 +5,9 @@
 		"module": "NodeNext",
 		"moduleResolution": "NodeNext",
 		"paths": {
-			"jingbong-core": ["../packages/core/src"],
+			"jingbong-shared": ["../packages/shared/src"],
 			"jingbong-claude-runner": ["../packages/claude-runner/src"],
-			"jingbong-edge-worker": [
-				"../packages/edge-worker/dist/edge-worker/src/index.d.ts"
-			]
+			"jingbong-worker": ["../packages/worker/dist/index.d.ts"]
 		},
 		"rootDir": "."
 	},

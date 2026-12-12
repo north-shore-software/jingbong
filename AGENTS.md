@@ -12,11 +12,11 @@ Jingbong runs as a self-hosted server (`jingbong`) that listens for Linear and G
 
 Unlike upstream Cyrus (which uses Linear agent sessions), Jingbong works through ordinary Linear comments, reactions, and GitHub PR comments/reviews:
 
-- **Entry point:** `CommentModeHandler.handleWebhook` in `packages/edge-worker/src/comment-mode/` runs ahead of other webhook handlers in `EdgeWorker.handleWebhook`.
+- **Entry point:** `CommentModeHandler.handleWebhook` in `packages/worker/src/comment-mode/` runs ahead of other webhook handlers in `EdgeWorker.handleWebhook`.
 - **Sessions & checkouts:** Each Linear comment thread (or GitHub PR) owns a session-scoped checkout (`SessionCheckout`, `GitService.createSessionCheckout`). Read-only turns run on a detached commit with read-only tools; writable turns (`build` and writable PR follow-ups) work on a session branch and push/PR as the configured GitHub App bot.
 - **Replies:** Linear threads reply through `CommentThreadActivitySink`; GitHub PRs reply through `GitHubCommentService`.
-- **Bundled skills:** `packages/edge-worker/comment-skills/` (`cp`, `opt`, `build`).
-- **Further reading:** [docs/index.md](docs/index.md), [docs/sessions.md](docs/sessions.md), [docs/setup.md](docs/setup.md), and `.agents/sessions-and-checkouts.md`.
+- **Bundled skills:** `packages/worker/comment-skills/` (`cp`, `opt`, `build`).
+- **Further reading:** [docs/index.md](docs/index.md), [docs/sessions.md](docs/sessions.md), and [docs/setup.md](docs/setup.md).
 
 ## Monorepo Layout
 
@@ -24,8 +24,8 @@ Unlike upstream Cyrus (which uses Linear agent sessions), Jingbong works through
 jingbong/
 ├── server/                            # CLI & daemon entry point (`jingbong`)
 ├── packages/
-│   ├── core/                          # Shared types, Zod config schemas, persistence, session models
-│   ├── edge-worker/                   # Webhook orchestration, comment mode, git worktrees, sandboxing
+│   ├── shared/                        # Shared types, Zod config schemas, persistence, session models
+│   ├── worker/                        # Webhook orchestration, comment mode, git worktrees, sandboxing
 │   ├── claude-runner/                 # Claude Code Agent SDK runner
 │   ├── codex-runner/                  # OpenAI Codex CLI runner
 │   ├── opencode-runner/               # OpenCode CLI runner (with Linux bubblewrap sandboxing)
@@ -35,7 +35,7 @@ jingbong/
 │   └── cloudflare-tunnel-client/      # Optional built-in Cloudflare Tunnel client (`CLOUDFLARE_TOKEN`)
 ├── docs/                              # User documentation
 ├── site/                              # Static site (jingbong.dev)
-└── .agents/                           # Agent notes and `/jingbong-setup*` skills
+└── .agents/                           # `/jingbong-setup*` skills
 ```
 
 ## Common Commands
@@ -63,17 +63,17 @@ cd server && npm link              # Puts `jingbong` on PATH
 
 ### 1. Adding a top-level `EdgeConfig` / `EdgeWorkerConfig` field
 
-Adding a field to `EdgeConfigSchema` in `packages/core/src/config-schemas.ts` is not enough at runtime. You must wire it in both:
+Adding a field to `EdgeConfigSchema` in `packages/shared/src/config-schemas.ts` is not enough at runtime. You must wire it in both:
 
 - `server/src/services/WorkerService.ts` (forwarding from `config.json` into `EdgeWorkerConfig`) — guarded by the schema-complete fixture test in `server/src/services/WorkerService.test.ts`.
-- `packages/edge-worker/src/ConfigManager.ts` (`RELOAD_MERGED_KEYS` or `RELOAD_EXEMPT_KEYS` exhaustiveness check for config hot-reload).
+- `packages/worker/src/ConfigManager.ts` (`RELOAD_MERGED_KEYS` or `RELOAD_EXEMPT_KEYS` exhaustiveness check for config hot-reload).
 
 ### 2. Two Separate Permission Systems (Tool vs. Sandbox)
 
 Security is enforced through two independent layers:
 
 - **Tool permissions** (`allowedTools` / `disallowedTools`): enforced by the runner, not the OS. In Claude Code, `Read(~/**)` does **not** expand `~`, and absolute paths require a double leading slash (`//abs/path`). `buildHomeDirectoryDisallowedTools` in `packages/claude-runner/src/home-directory-restrictions.ts` handles this automatically.
-- **OS sandbox** (`sandbox.filesystem` / bubblewrap on Linux / Seatbelt on macOS): configured in `RunnerConfigBuilder.buildSandboxConfig()` (`packages/edge-worker/src/RunnerConfigBuilder.ts`) and `packages/opencode-runner/` / `packages/codex-runner/`.
+- **OS sandbox** (`sandbox.filesystem` / bubblewrap on Linux / Seatbelt on macOS): configured in `RunnerConfigBuilder.buildSandboxConfig()` (`packages/worker/src/RunnerConfigBuilder.ts`) and `packages/opencode-runner/` / `packages/codex-runner/`.
 
 ### 3. Sandbox Egress Proxy & CA Certificates
 
@@ -88,9 +88,9 @@ If a repository contains `jingbong-setup.sh` (or `.ps1`/`.cmd`/`.bat`), `GitServ
 
 ### 5. Self-Describing Routing Prompts
 
-When changing repository or runner routing syntax (e.g. `[repo=...]`, `[agent=claude|codex|opencode]`, `[model=...]`, label routing, base branch overrides), update `PromptBuilder.generateRoutingContext()` in `packages/edge-worker/src/PromptBuilder.ts` so the agent accurately documents current capabilities.
+When changing repository or runner routing syntax (e.g. `[repo=...]`, `[agent=claude|codex|opencode]`, `[model=...]`, label routing, base branch overrides), update `PromptBuilder.generateRoutingContext()` in `packages/worker/src/PromptBuilder.ts` so the agent accurately documents current capabilities.
 
 ### 6. Testing Best Practices
 
 - **Proportionate verification:** Choose validation by actual changed behavior and risk, not file count. Avoid brittle source-string assertions and implementation-mirroring tests.
-- **Prompt assembly tests (`packages/edge-worker/test/prompt-assembly*.test.ts`):** Always assert the **entire** prompt with `.expectUserPrompt()`, `.expectSystemPrompt()`, `.expectComponents()`, `.expectPromptType()`, and `.verify()` — never weak partial `.toContain()` checks on assembled user prompts.
+- **Prompt assembly tests (`packages/worker/test/prompt-assembly*.test.ts`):** Always assert the **entire** prompt with `.expectUserPrompt()`, `.expectSystemPrompt()`, `.expectComponents()`, `.expectPromptType()`, and `.verify()` — never weak partial `.toContain()` checks on assembled user prompts.

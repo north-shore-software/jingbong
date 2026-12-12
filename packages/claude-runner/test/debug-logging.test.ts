@@ -1,4 +1,4 @@
-import { createLogger, LogLevel } from "jingbong-core";
+import { createLogger, LogLevel } from "jingbong-shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@anthropic-ai/claude-agent-sdk", () => ({

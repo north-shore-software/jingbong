@@ -4,7 +4,7 @@ import type {
 	IAgentRunner,
 	IMessageFormatter,
 	SDKMessage,
-} from "jingbong-core";
+} from "jingbong-shared";
 import { AppServerCodexBackend } from "./backend/AppServerCodexBackend.js";
 import type {
 	CodexBackend,

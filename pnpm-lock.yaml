@@ -44,9 +44,9 @@ importers:
       dotenv:
         specifier: ^16.4.5
         version: 16.6.1
-      jingbong-core:
+      jingbong-shared:
         specifier: workspace:*
-        version: link:../core
+        version: link:../shared
     devDependencies:
       '@types/node':
         specifier: ^20.0.0
@@ -85,9 +85,9 @@ importers:
       '@openai/codex-sdk':
         specifier: ^0.159.2
         version: 0.159.2
-      jingbong-core:
+      jingbong-shared:
         specifier: workspace:*
-        version: link:../core
+        version: link:../shared
     devDependencies:
       '@types/node':
         specifier: ^20.0.0
@@ -98,116 +98,15 @@ importers:
       vitest:
         specifier: ^4.1.12
         version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@20.19.39)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(vite@8.3.4(@types/node@20.19.39)(esbuild@0.28.1)(tsx@4.23.0)(yaml@2.8.3))
-
-  packages/core:
-    dependencies:
-      '@anthropic-ai/claude-agent-sdk':
-        specifier: 0.3.281
-        version: 0.3.281(@anthropic-ai/sdk@0.128.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.1(zod@4.6.7))(zod@4.6.7)
-      '@linear/sdk':
-        specifier: ^64.0.0
-        version: 64.0.0(encoding@0.1.13)
-      zod:
-        specifier: ^4.6.7
-        version: 4.6.7
-    devDependencies:
-      '@types/node':
-        specifier: ^20.0.0
-        version: 20.19.39
-      '@typescript/native-preview':
-        specifier: 7.0.0-dev.20260707.2
-        version: 7.0.0-dev.20260707.2
-      fastify:
-        specifier: ^5.12.7
-        version: 5.12.7
-      tsx:
-        specifier: ^4.23.0
-        version: 4.23.0
-      vitest:
-        specifier: ^4.1.12
-        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@20.19.39)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(vite@8.3.4(@types/node@20.19.39)(esbuild@0.28.1)(tsx@4.23.0)(yaml@2.8.3))
-
-  packages/edge-worker:
-    dependencies:
-      '@anthropic-ai/claude-agent-sdk':
-        specifier: 0.3.281
-        version: 0.3.281(@anthropic-ai/sdk@0.128.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.1(zod@4.6.7))(zod@4.6.7)
-      '@linear/sdk':
-        specifier: ^64.0.0
-        version: 64.0.0(encoding@0.1.13)
-      chokidar:
-        specifier: ^4.0.3
-        version: 4.0.3
-      fastify:
-        specifier: ^5.12.7
-        version: 5.12.7
-      fastify-mcp:
-        specifier: ^2.1.0
-        version: 2.1.0(zod@4.6.7)
-      file-type:
-        specifier: ^21.3.2
-        version: 21.3.4
-      ignore:
-        specifier: ^7.0.5
-        version: 7.0.5
-      jingbong-claude-runner:
-        specifier: workspace:*
-        version: link:../claude-runner
-      jingbong-cloudflare-tunnel-client:
-        specifier: workspace:*
-        version: link:../cloudflare-tunnel-client
-      jingbong-codex-runner:
-        specifier: workspace:*
-        version: link:../codex-runner
-      jingbong-core:
-        specifier: workspace:*
-        version: link:../core
-      jingbong-github-event-transport:
-        specifier: workspace:*
-        version: link:../github-event-transport
-      jingbong-linear-event-transport:
-        specifier: workspace:*
-        version: link:../linear-event-transport
-      jingbong-mcp-tools:
-        specifier: workspace:*
-        version: link:../mcp-tools
-      jingbong-opencode-runner:
-        specifier: workspace:*
-        version: link:../opencode-runner
-      node-forge:
-        specifier: https://codeload.github.com/digitalbazaar/forge/tar.gz/ceba34402e329f0365134f23fe19898756527d65
-        version: https://codeload.github.com/digitalbazaar/forge/tar.gz/ceba34402e329f0365134f23fe19898756527d65
-    devDependencies:
-      '@types/node':
-        specifier: ^20.0.0
-        version: 20.19.39
-      '@types/node-forge':
-        specifier: ^1.3.14
-        version: 1.3.14
-      '@typescript/native-preview':
-        specifier: 7.0.0-dev.20260707.2
-        version: 7.0.0-dev.20260707.2
-      '@vitest/coverage-v8':
-        specifier: ^4.1.12
-        version: 4.1.12(vitest@4.1.12)
-      axios:
-        specifier: ^1.20.0
-        version: 1.20.0
-      vitest:
-        specifier: ^4.1.12
-        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@20.19.39)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(vite@8.3.4(@types/node@20.19.39)(esbuild@0.28.1)(tsx@4.23.0)(yaml@2.8.3))
-      vitest-mock-extended:
-        specifier: ^3.1.0
-        version: 3.1.1(typescript@5.9.3)(vitest@4.1.12)
 
   packages/github-event-transport:
     dependencies:
       fastify:
         specifier: ^5.12.7
         version: 5.12.7
-      jingbong-core:
+      jingbong-shared:
         specifier: workspace:*
-        version: link:../core
+        version: link:../shared
     devDependencies:
       '@types/node':
         specifier: ^20.0.0
@@ -227,9 +126,9 @@ importers:
       fastify:
         specifier: ^5.12.7
         version: 5.12.7
-      jingbong-core:
+      jingbong-shared:
         specifier: workspace:*
-        version: link:../core
+        version: link:../shared
     devDependencies:
       '@types/node':
         specifier: ^20.0.0
@@ -271,9 +170,9 @@ importers:
 
   packages/opencode-runner:
     dependencies:
-      jingbong-core:
+      jingbong-shared:
         specifier: workspace:*
-        version: link:../core
+        version: link:../shared
     devDependencies:
       '@types/node':
         specifier: ^20.0.0
@@ -284,6 +183,107 @@ importers:
       vitest:
         specifier: ^4.1.12
         version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@20.19.39)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(vite@8.3.4(@types/node@20.19.39)(esbuild@0.28.1)(tsx@4.23.0)(yaml@2.8.3))
+
+  packages/shared:
+    dependencies:
+      '@anthropic-ai/claude-agent-sdk':
+        specifier: 0.3.281
+        version: 0.3.281(@anthropic-ai/sdk@0.128.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.1(zod@4.6.7))(zod@4.6.7)
+      '@linear/sdk':
+        specifier: ^64.0.0
+        version: 64.0.0(encoding@0.1.13)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: ^20.0.0
+        version: 20.19.39
+      '@typescript/native-preview':
+        specifier: 7.0.0-dev.20260707.2
+        version: 7.0.0-dev.20260707.2
+      fastify:
+        specifier: ^5.12.7
+        version: 5.12.7
+      tsx:
+        specifier: ^4.23.0
+        version: 4.23.0
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@20.19.39)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(vite@8.3.4(@types/node@20.19.39)(esbuild@0.28.1)(tsx@4.23.0)(yaml@2.8.3))
+
+  packages/worker:
+    dependencies:
+      '@anthropic-ai/claude-agent-sdk':
+        specifier: 0.3.281
+        version: 0.3.281(@anthropic-ai/sdk@0.128.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.1(zod@4.6.7))(zod@4.6.7)
+      '@linear/sdk':
+        specifier: ^64.0.0
+        version: 64.0.0(encoding@0.1.13)
+      chokidar:
+        specifier: ^4.0.3
+        version: 4.0.3
+      fastify:
+        specifier: ^5.12.7
+        version: 5.12.7
+      fastify-mcp:
+        specifier: ^2.1.0
+        version: 2.1.0(zod@4.6.7)
+      file-type:
+        specifier: ^21.3.2
+        version: 21.3.4
+      ignore:
+        specifier: ^7.0.5
+        version: 7.0.5
+      jingbong-claude-runner:
+        specifier: workspace:*
+        version: link:../claude-runner
+      jingbong-cloudflare-tunnel-client:
+        specifier: workspace:*
+        version: link:../cloudflare-tunnel-client
+      jingbong-codex-runner:
+        specifier: workspace:*
+        version: link:../codex-runner
+      jingbong-github-event-transport:
+        specifier: workspace:*
+        version: link:../github-event-transport
+      jingbong-linear-event-transport:
+        specifier: workspace:*
+        version: link:../linear-event-transport
+      jingbong-mcp-tools:
+        specifier: workspace:*
+        version: link:../mcp-tools
+      jingbong-opencode-runner:
+        specifier: workspace:*
+        version: link:../opencode-runner
+      jingbong-shared:
+        specifier: workspace:*
+        version: link:../shared
+      node-forge:
+        specifier: https://codeload.github.com/digitalbazaar/forge/tar.gz/ceba34402e329f0365134f23fe19898756527d65
+        version: https://codeload.github.com/digitalbazaar/forge/tar.gz/ceba34402e329f0365134f23fe19898756527d65
+    devDependencies:
+      '@types/node':
+        specifier: ^20.0.0
+        version: 20.19.39
+      '@types/node-forge':
+        specifier: ^1.3.14
+        version: 1.3.14
+      '@typescript/native-preview':
+        specifier: 7.0.0-dev.20260707.2
+        version: 7.0.0-dev.20260707.2
+      '@vitest/coverage-v8':
+        specifier: ^4.1.12
+        version: 4.1.12(vitest@4.1.12)
+      axios:
+        specifier: ^1.20.0
+        version: 1.20.0
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@20.19.39)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(vite@8.3.4(@types/node@20.19.39)(esbuild@0.28.1)(tsx@4.23.0)(yaml@2.8.3))
+      vitest-mock-extended:
+        specifier: ^3.1.0
+        version: 3.1.1(typescript@5.9.3)(vitest@4.1.12)
 
   server:
     dependencies:
@@ -299,12 +299,12 @@ importers:
       fastify:
         specifier: ^5.12.7
         version: 5.12.7
-      jingbong-core:
+      jingbong-shared:
         specifier: workspace:*
-        version: link:../packages/core
-      jingbong-edge-worker:
+        version: link:../packages/shared
+      jingbong-worker:
         specifier: workspace:*
-        version: link:../packages/edge-worker
+        version: link:../packages/worker
       open:
         specifier: ^10.0.0
         version: 10.2.0
