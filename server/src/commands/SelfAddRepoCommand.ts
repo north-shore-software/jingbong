@@ -8,7 +8,7 @@ import {
 	DEFAULT_CONFIG_FILENAME,
 	type EdgeConfig,
 	migrateEdgeConfig,
-} from "cyrus-core";
+} from "jingbong-core";
 import { getDefaultReposDir } from "../utils/getDefaultReposDir.js";
 import { getDefaultWorktreesDir } from "../utils/getDefaultWorktreesDir.js";
 import { BaseCommand } from "./ICommand.js";
@@ -123,7 +123,10 @@ export class SelfAddRepoCommand extends BaseCommand {
 
 		try {
 			// Load config
-			const configPath = resolve(this.app.cyrusHome, DEFAULT_CONFIG_FILENAME);
+			const configPath = resolve(
+				this.app.jingbongHome,
+				DEFAULT_CONFIG_FILENAME,
+			);
 			let config: EdgeConfig;
 			try {
 				config = migrateEdgeConfig(
@@ -226,7 +229,7 @@ export class SelfAddRepoCommand extends BaseCommand {
 
 			// Clone the repo
 			const repositoryPath = resolve(
-				getDefaultReposDir(this.app.cyrusHome),
+				getDefaultReposDir(this.app.jingbongHome),
 				repoName,
 			);
 
@@ -258,7 +261,7 @@ export class SelfAddRepoCommand extends BaseCommand {
 				name: repoName,
 				repositoryPath,
 				baseBranch,
-				workspaceBaseDir: getDefaultWorktreesDir(this.app.cyrusHome),
+				workspaceBaseDir: getDefaultWorktreesDir(this.app.jingbongHome),
 				linearWorkspaceId: selectedWorkspace.id,
 				isActive: true,
 				routingLabels,

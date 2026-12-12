@@ -1,4 +1,4 @@
-import type { ILogger } from "cyrus-core";
+import type { ILogger } from "jingbong-core";
 import { describe, expect, it } from "vitest";
 import { GITHUB_CLI_MEDIA_PROMPT_ADDENDUM } from "../src/prompts/githubCliMediaPromptAddendum.js";
 import {
@@ -42,7 +42,7 @@ function buildIssuePrompt(builder: RunnerConfigBuilder): string | undefined {
 		allowedDirectories: ["/tmp/worktree"],
 		disallowedTools: [],
 		labels: [],
-		cyrusHome: "/tmp/cyrus",
+		jingbongHome: "/tmp/cyrus",
 		logger: silentLogger,
 		onMessage: () => {},
 		onError: () => {},

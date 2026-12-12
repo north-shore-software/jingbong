@@ -6,16 +6,16 @@ import type {
 	RepositoryConfig,
 	SessionCheckout,
 	Workspace,
-} from "cyrus-core";
-import { OpenCodeRunner } from "cyrus-opencode-runner";
+} from "jingbong-core";
+import { OpenCodeRunner } from "jingbong-opencode-runner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EdgeWorker } from "../src/EdgeWorker.js";
 import { SharedApplicationServer } from "../src/SharedApplicationServer.js";
 import type { EdgeWorkerConfig } from "../src/types.js";
 import * as writableSession from "../src/writableSession.js";
 
-vi.mock("cyrus-opencode-runner");
-vi.mock("cyrus-linear-event-transport");
+vi.mock("jingbong-opencode-runner");
+vi.mock("jingbong-linear-event-transport");
 vi.mock("../src/SharedApplicationServer.js");
 vi.mock("../src/writableSession.js", async (importOriginal) => {
 	const actual = (await importOriginal()) as typeof writableSession;
@@ -27,7 +27,7 @@ vi.mock("../src/writableSession.js", async (importOriginal) => {
 
 describe("EdgeWorker writable build sessions (Phase 4)", () => {
 	let tmpRoot: string;
-	let cyrusHome: string;
+	let jingbongHome: string;
 	let edgeWorker: EdgeWorker;
 	let capturedOpenCodeConfigs: any[];
 	let mockCreateComment: ReturnType<typeof vi.fn>;
@@ -38,14 +38,14 @@ describe("EdgeWorker writable build sessions (Phase 4)", () => {
 		vi.clearAllMocks();
 		capturedOpenCodeConfigs = [];
 		tmpRoot = mkdtempSync(join(tmpdir(), "ew-build-session-"));
-		cyrusHome = join(tmpRoot, "cyrus-home");
-		mkdirSync(cyrusHome, { recursive: true });
+		jingbongHome = join(tmpRoot, "cyrus-home");
+		mkdirSync(jingbongHome, { recursive: true });
 
 		repo = {
 			id: "repo-1",
 			name: "alpha",
 			repositoryPath: join(tmpRoot, "repos", "alpha"),
-			workspaceBaseDir: join(cyrusHome, "worktrees"),
+			workspaceBaseDir: join(jingbongHome, "worktrees"),
 			baseBranch: "main",
 			linearWorkspaceId: "ws-1",
 			isActive: true,
@@ -62,7 +62,7 @@ describe("EdgeWorker writable build sessions (Phase 4)", () => {
 		} as any);
 
 		const config: EdgeWorkerConfig = {
-			cyrusHome,
+			jingbongHome,
 			defaultRunner: "opencode",
 			repositories: [repo],
 			linearWorkspaces: {
@@ -110,7 +110,7 @@ describe("EdgeWorker writable build sessions (Phase 4)", () => {
 	});
 
 	it("runs build in isolated writable mode, nudges malformed JSON, publishes PR, persists prToSession, and resumes on follow-up", async () => {
-		const wtPath = join(cyrusHome, "worktrees", "ENG-42", "build-c1");
+		const wtPath = join(jingbongHome, "worktrees", "ENG-42", "build-c1");
 		const checkout: SessionCheckout = {
 			mode: "writable",
 			repos: {

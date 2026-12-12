@@ -12,10 +12,10 @@ vi.mock("fs/promises", () => ({
 }));
 
 // Mock dependencies
-vi.mock("cyrus-claude-runner");
-vi.mock("cyrus-codex-runner");
-vi.mock("cyrus-gemini-runner");
-vi.mock("cyrus-linear-event-transport");
+vi.mock("jingbong-claude-runner");
+vi.mock("jingbong-codex-runner");
+vi.mock("jingbong-gemini-runner");
+vi.mock("jingbong-linear-event-transport");
 vi.mock("@linear/sdk");
 vi.mock("../src/SharedApplicationServer.js", () => ({
 	SharedApplicationServer: vi.fn().mockImplementation(function () {
@@ -45,7 +45,7 @@ vi.mock("../src/AgentSessionManager.js", () => ({
 		};
 	}),
 }));
-vi.mock("cyrus-core", async (importOriginal) => {
+vi.mock("jingbong-core", async (importOriginal) => {
 	const actual = (await importOriginal()) as any;
 	return {
 		...actual,
@@ -95,7 +95,7 @@ describe("EdgeWorker - Version Endpoint", () => {
 
 		mockConfig = {
 			platform: "linear",
-			cyrusHome: "/test/.cyrus",
+			jingbongHome: "/test/.jingbong",
 			repositories: [mockRepository],
 			linearWorkspaces: {
 				"test-workspace": { linearToken: "test-token" },

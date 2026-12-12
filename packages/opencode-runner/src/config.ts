@@ -474,7 +474,7 @@ function sanitizePathSegment(value: string): string {
 export function buildOpenCodeStateRoot(config: OpenCodeRunnerConfig): string {
 	const scope = config.opencodeStateScope ?? "inherit";
 	if (scope === "shared") {
-		return join(config.cyrusHome, "opencode-state", "shared");
+		return join(config.jingbongHome, "opencode-state", "shared");
 	}
 	if (scope === "repository") {
 		const key =
@@ -484,7 +484,7 @@ export function buildOpenCodeStateRoot(config: OpenCodeRunnerConfig): string {
 				basename(resolve(config.workingDirectory || process.cwd())),
 			);
 		return join(
-			config.cyrusHome,
+			config.jingbongHome,
 			"opencode-state",
 			"repositories",
 			sanitizePathSegment(key) || "repository",
@@ -494,7 +494,7 @@ export function buildOpenCodeStateRoot(config: OpenCodeRunnerConfig): string {
 	const workspaceName =
 		config.workspaceName || sanitizePathSegment(basename(workingDirectory));
 	const safeWorkspaceName = sanitizePathSegment(workspaceName) || "workspace";
-	return join(config.cyrusHome, "opencode-state", safeWorkspaceName);
+	return join(config.jingbongHome, "opencode-state", safeWorkspaceName);
 }
 
 export function buildOpenCodeRuntimeEnv(

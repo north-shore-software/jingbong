@@ -9,7 +9,7 @@ checkout model as Linear.
 ## When Jingbong responds on GitHub
 
 - **Mention-only.** Jingbong only runs on a PR when a comment explicitly
-  mentions `@jingbong` (your configured `CYRUS_COMMENT_HANDLE`) or
+  mentions `@jingbong` (your configured `JINGBONG_COMMENT_HANDLE`) or
   `@<GITHUB_BOT_USERNAME>` (your GitHub App's bot login). Ordinary PR comments,
   approvals, and review threads without a mention are ignored.
 - **Where you can mention it:**
@@ -22,7 +22,7 @@ checkout model as Linear.
   a time; if another mention arrives while Jingbong is still working on the same
   PR, it replies that the request is queued and runs them in order.
 - **Unconfigured repo:** If a webhook arrives for a repository whose `githubUrl`
-  is not in `~/.cyrus/config.json`, Jingbong replies on the PR explaining why no
+  is not in `~/.jingbong/config.json`, Jingbong replies on the PR explaining why no
   session was started.
 
 ## Jingbong-created PRs (from `build`)

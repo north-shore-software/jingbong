@@ -1,7 +1,7 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LINEAR_DEFAULT_ALLOWED_TOOLS } from "cyrus-core";
+import { LINEAR_DEFAULT_ALLOWED_TOOLS } from "jingbong-core";
 import { describe, expect, it } from "vitest";
 import { buildOpenCodeConfig, buildOpenCodeRuntimeEnv } from "../src/config.js";
 
@@ -9,7 +9,7 @@ describe("OpenCode config translation", () => {
 	it("maps Cyrus MCP config into OpenCode MCP shape", () => {
 		const result = buildOpenCodeConfig({
 			workingDirectory: "/work/repo",
-			cyrusHome: "/tmp/cyrus",
+			jingbongHome: "/tmp/cyrus",
 			mcpConfig: {
 				linear: {
 					type: "http",
@@ -71,7 +71,7 @@ describe("OpenCode config translation", () => {
 
 		const result = buildOpenCodeConfig({
 			workingDirectory: "/work/repo",
-			cyrusHome: "/tmp/cyrus",
+			jingbongHome: "/tmp/cyrus",
 			mcpConfigPath,
 			mcpConfig: {
 				atlassian: {
@@ -99,7 +99,7 @@ describe("OpenCode config translation", () => {
 	it("allows configured OpenCode MCP servers through default-deny permissions", () => {
 		const result = buildOpenCodeConfig({
 			workingDirectory: "/work/repo",
-			cyrusHome: "/tmp/cyrus",
+			jingbongHome: "/tmp/cyrus",
 			opencodeGlobalConfig: {
 				mcp: {
 					atlassian: {
@@ -137,7 +137,7 @@ describe("OpenCode config translation", () => {
 	it("maps Cyrus tool permissions with default-deny OpenCode behavior", () => {
 		const result = buildOpenCodeConfig({
 			workingDirectory: "/work/repo",
-			cyrusHome: "/tmp/cyrus",
+			jingbongHome: "/tmp/cyrus",
 			allowedDirectories: ["/work/repo", "/tmp/cyrus/attachments"],
 			allowedTools: [
 				"Read(**)",
@@ -146,7 +146,7 @@ describe("OpenCode config translation", () => {
 				"WebFetch",
 				"TaskCreate",
 				"mcp__linear__get_issue",
-				"mcp__cyrus-tools",
+				"mcp__jingbong-tools",
 			],
 			disallowedTools: [
 				"Read(.env)",
@@ -179,7 +179,7 @@ describe("OpenCode config translation", () => {
 			webfetch: "allow",
 			task: "allow",
 			linear_get_issue: "allow",
-			"cyrus-tools_*": "allow",
+			"jingbong-tools_*": "allow",
 			linear_delete_comment: "deny",
 			external_directory: {
 				"*": "deny",
@@ -194,7 +194,7 @@ describe("OpenCode config translation", () => {
 	it("allows standard issue-session Bash and file tools through default-deny permissions", () => {
 		const result = buildOpenCodeConfig({
 			workingDirectory: "/work/repo",
-			cyrusHome: "/tmp/cyrus",
+			jingbongHome: "/tmp/cyrus",
 			allowedTools: ["Read(**)", "Edit(**)", "Write(**)", "Bash"],
 		});
 
@@ -218,7 +218,7 @@ describe("OpenCode config translation", () => {
 	it("does not warn about Claude-only tools in the default Linear toolset", () => {
 		const result = buildOpenCodeConfig({
 			workingDirectory: "/work/repo",
-			cyrusHome: "/tmp/cyrus",
+			jingbongHome: "/tmp/cyrus",
 			allowedTools: [...LINEAR_DEFAULT_ALLOWED_TOOLS],
 		});
 
@@ -228,7 +228,7 @@ describe("OpenCode config translation", () => {
 	it("builds inline config and inherits terminal state by default", () => {
 		const env = buildOpenCodeRuntimeEnv({
 			workingDirectory: "/work/repo",
-			cyrusHome: "/tmp/cyrus",
+			jingbongHome: "/tmp/cyrus",
 			allowedTools: ["Read(**)"],
 		});
 
@@ -251,7 +251,7 @@ describe("OpenCode config translation", () => {
 	it("can use shared Cyrus OpenCode state across sessions", () => {
 		const env = buildOpenCodeRuntimeEnv({
 			workingDirectory: "/work/repo",
-			cyrusHome: "/tmp/cyrus",
+			jingbongHome: "/tmp/cyrus",
 			opencodeStateScope: "shared",
 			allowedTools: ["Read(**)"],
 		});
@@ -268,7 +268,7 @@ describe("OpenCode config translation", () => {
 	it("can use repository-scoped Cyrus OpenCode state across issues", () => {
 		const env = buildOpenCodeRuntimeEnv({
 			workingDirectory: "/work/repo",
-			cyrusHome: "/tmp/cyrus",
+			jingbongHome: "/tmp/cyrus",
 			opencodeStateScope: "repository",
 			opencodeStateKey: "main-app",
 			workspaceName: "NG-71",
@@ -293,7 +293,7 @@ describe("OpenCode config translation", () => {
 	it("merges global and repository OpenCode config before Cyrus-generated config", () => {
 		const result = buildOpenCodeConfig({
 			workingDirectory: "/work/repo",
-			cyrusHome: "/tmp/cyrus",
+			jingbongHome: "/tmp/cyrus",
 			opencodeGlobalConfig: {
 				plugin: ["global-plugin"],
 				permission: {
@@ -362,7 +362,7 @@ describe("OpenCode config translation", () => {
 	it("passes arbitrary JSON-compatible OpenCode fields through", () => {
 		const result = buildOpenCodeConfig({
 			workingDirectory: "/work/repo",
-			cyrusHome: "/tmp/cyrus",
+			jingbongHome: "/tmp/cyrus",
 			opencodeGlobalConfig: {
 				share: "disabled",
 				formatter: true,
@@ -394,7 +394,7 @@ describe("OpenCode config translation", () => {
 	it("replaces arrays instead of concatenating them", () => {
 		const result = buildOpenCodeConfig({
 			workingDirectory: "/work/repo",
-			cyrusHome: "/tmp/cyrus",
+			jingbongHome: "/tmp/cyrus",
 			opencodeGlobalConfig: {
 				plugin: ["global-plugin", "shared-plugin"],
 			},
@@ -409,7 +409,7 @@ describe("OpenCode config translation", () => {
 	it("keeps Cyrus-generated MCP and permission authoritative over overrides", () => {
 		const result = buildOpenCodeConfig({
 			workingDirectory: "/work/repo",
-			cyrusHome: "/tmp/cyrus",
+			jingbongHome: "/tmp/cyrus",
 			opencodeGlobalConfig: {
 				mcp: {
 					linear: { type: "remote", url: "https://global.example/mcp" },

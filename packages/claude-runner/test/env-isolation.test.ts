@@ -61,7 +61,7 @@ describe("Environment variable isolation", () => {
 
 	const makeConfig = (workingDirectory: string): ClaudeRunnerConfig => ({
 		workingDirectory,
-		cyrusHome: "/tmp/test-cyrus-home",
+		jingbongHome: "/tmp/test-cyrus-home",
 	});
 
 	function mockSuccessfulQuery() {

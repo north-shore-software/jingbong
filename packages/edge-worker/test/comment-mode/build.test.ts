@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { RepositoryConfig } from "cyrus-core";
+import type { RepositoryConfig } from "jingbong-core";
 import { describe, expect, it } from "vitest";
 import { splitReplies } from "../../src/sinks/CommentThreadActivitySink.js";
 import {

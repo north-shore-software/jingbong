@@ -56,5 +56,5 @@ Jingbong is designed around that rhythm:
 Jingbong is an independent fork of [Cyrus](https://github.com/ceedaragents/cyrus)
 by [Ceedar](https://github.com/ceedaragents) (forked at v0.2.74). It is not
 affiliated with or endorsed by the Cyrus project. Some internal paths
-(`~/.cyrus`) and environment variable names (`CYRUS_*`) are still inherited from
+(`~/.jingbong`) and environment variable names (`JINGBONG_*`) are still inherited from
 Cyrus.

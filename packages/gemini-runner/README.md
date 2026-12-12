@@ -9,7 +9,7 @@ The `gemini-runner` package provides two main classes:
 - **GeminiRunner**: Full-featured wrapper around Gemini CLI with streaming support, event handling, and message format conversion
 - **SimpleGeminiRunner**: Simplified interface for enumerated response use cases (yes/no, multiple choice, etc.)
 
-Both classes implement standard interfaces from `cyrus-core`, making them interchangeable with other AI runner implementations like `ClaudeRunner`.
+Both classes implement standard interfaces from `jingbong-core`, making them interchangeable with other AI runner implementations like `ClaudeRunner`.
 
 ## Installation
 
@@ -36,7 +36,7 @@ pnpm add @cyrus-ai/gemini-runner
 import { GeminiRunner } from '@cyrus-ai/gemini-runner';
 
 const runner = new GeminiRunner({
-  cyrusHome: '/path/to/.cyrus',
+  jingbongHome: '/path/to/.jingbong',
   workingDirectory: '/path/to/project',
   model: 'gemini-2.5-flash',
   autoApprove: true  // Enable --yolo flag
@@ -65,7 +65,7 @@ import { SimpleGeminiRunner } from '@cyrus-ai/gemini-runner';
 
 const runner = new SimpleGeminiRunner({
   validResponses: ['yes', 'no', 'maybe'],
-  cyrusHome: '/path/to/.cyrus',
+  jingbongHome: '/path/to/.jingbong',
   workingDirectory: '/path/to/project',
   model: 'gemini-2.5-flash',
   maxTurns: 5,
@@ -132,7 +132,7 @@ interface GeminiRunnerConfig extends IAgentRunnerConfig {
 
   // Inherited from IAgentRunnerConfig
   model?: string;             // Model to use (e.g., 'gemini-2.5-flash')
-  cyrusHome: string;          // Home directory for logs
+  jingbongHome: string;          // Home directory for logs
   workingDirectory: string;   // Working directory for Gemini
   systemPrompt?: string;      // System prompt for session
   mcpServers?: MCPServerConfig[];  // MCP server configurations
@@ -192,7 +192,7 @@ interface GeminiRunnerConfig extends IAgentRunnerConfig {
 ```typescript
 interface SimpleGeminiRunnerConfig {
   validResponses: string[];   // REQUIRED: Valid response options
-  cyrusHome: string;          // REQUIRED: Home directory for logs
+  jingbongHome: string;          // REQUIRED: Home directory for logs
   workingDirectory?: string;  // Working directory (default: cwd)
   model?: string;             // Model to use (default: 'gemini-2.5-flash')
   systemPrompt?: string;      // Additional system prompt
@@ -276,10 +276,10 @@ The package respects standard Gemini CLI environment variables for API credentia
 
 ### Log Files
 
-Both runners create detailed logs in the `cyrusHome` directory:
+Both runners create detailed logs in the `jingbongHome` directory:
 
-- `{cyrusHome}/logs/{workspaceName}/{sessionId}.ndjson` - NDJSON event log
-- `{cyrusHome}/logs/{workspaceName}/{sessionId}.log` - Human-readable log
+- `{jingbongHome}/logs/{workspaceName}/{sessionId}.ndjson` - NDJSON event log
+- `{jingbongHome}/logs/{workspaceName}/{sessionId}.log` - Human-readable log
 
 ### MCP Server Configuration
 
@@ -287,7 +287,7 @@ Configure Model Context Protocol servers for enhanced capabilities:
 
 ```typescript
 const runner = new GeminiRunner({
-  cyrusHome: '/path/to/.cyrus',
+  jingbongHome: '/path/to/.jingbong',
   workingDirectory: '/path/to/project',
   mcpServers: [
     {
@@ -337,7 +337,7 @@ node examples/basic-usage.js  # Or .ts with ts-node
 **Empty messages array**
 - The session may have errored before producing any messages
 - Check the `error` event for details
-- Review the log files in `{cyrusHome}/logs/`
+- Review the log files in `{jingbongHome}/logs/`
 
 **Response validation fails with SimpleGeminiRunner**
 - Increase `maxTurns` to allow more attempts
@@ -366,13 +366,13 @@ const runner = new GeminiRunner({
 Check the NDJSON log files for detailed event information:
 
 ```bash
-cat ~/.cyrus/logs/my-workspace/{session-id}.ndjson | jq .
+cat ~/.jingbong/logs/my-workspace/{session-id}.ndjson | jq .
 ```
 
 Or the human-readable log:
 
 ```bash
-cat ~/.cyrus/logs/my-workspace/{session-id}.log
+cat ~/.jingbong/logs/my-workspace/{session-id}.log
 ```
 
 ## Development

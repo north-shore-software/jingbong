@@ -446,7 +446,7 @@ export type JsonObject = { [key: string]: JsonValue };
  *   mcpConfig: {
  *     'linear': { command: 'npx', args: ['-y', '@linear/mcp-server'] }
  *   },
- *   cyrusHome: '/home/user/.cyrus'
+ *   jingbongHome: '/home/user/.jingbong'
  * };
  * ```
  */
@@ -502,7 +502,7 @@ export interface AgentRunnerConfig {
 	/** Built-in tools available in model context (empty array disables all tools) */
 	tools?: string[];
 	/** Cyrus home directory (required) */
-	cyrusHome: string;
+	jingbongHome: string;
 	/**
 	 * Additional environment variables for the agent child process, merged on
 	 * top of the inherited process env. Used for per-session credentials

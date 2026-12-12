@@ -6,7 +6,7 @@ import type {
 } from "../backend/types.js";
 
 /** Stable id for the per-thread permission profile Cyrus builds. */
-export const CYRUS_SANDBOX_PROFILE_ID = "cyrus-sandbox";
+export const JINGBONG_SANDBOX_PROFILE_ID = "jingbong-sandbox";
 
 /**
  * Cyrus filesystem sandbox intent (subset of the agent SDK `SandboxSettings`).
@@ -92,7 +92,7 @@ export function resolveCodexSandbox(
 
 	return {
 		kind: "profile",
-		profileId: CYRUS_SANDBOX_PROFILE_ID,
+		profileId: JINGBONG_SANDBOX_PROFILE_ID,
 		filesystem,
 		networkAccess,
 	};

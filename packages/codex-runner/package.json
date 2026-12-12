@@ -1,5 +1,5 @@
 {
-	"name": "cyrus-codex-runner",
+	"name": "jingbong-codex-runner",
 	"version": "0.2.74",
 	"description": "Codex CLI process wrapper for Cyrus",
 	"repository": {
@@ -23,8 +23,8 @@
 	"dependencies": {
 		"@openai/codex": "^0.159.2",
 		"@openai/codex-sdk": "^0.159.2",
-		"cyrus-core": "workspace:*",
-		"cyrus-simple-agent-runner": "workspace:*"
+		"jingbong-core": "workspace:*",
+		"jingbong-simple-agent-runner": "workspace:*"
 	},
 	"devDependencies": {
 		"@types/node": "^20.0.0",

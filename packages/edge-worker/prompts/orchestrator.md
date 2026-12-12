@@ -140,7 +140,7 @@ Choose verification approach based on the type of work completed:
 
 **Criteria Partially Met:**
 - Some verification steps failed or outcomes differ from expected
-- Provide specific feedback using `mcp__cyrus-tools__linear_agent_give_feedback`
+- Provide specific feedback using `mcp__jingbong-tools__linear_agent_give_feedback`
 - DO NOT merge until all verification passes
 
 **Criteria Not Met:**

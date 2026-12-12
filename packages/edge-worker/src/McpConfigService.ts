@@ -1,10 +1,10 @@
 import type { LinearClient } from "@linear/sdk";
-import type { McpServerConfig } from "cyrus-claude-runner";
-import type { IIssueTrackerService, RepositoryConfig } from "cyrus-core";
+import type { McpServerConfig } from "jingbong-claude-runner";
+import type { IIssueTrackerService, RepositoryConfig } from "jingbong-core";
 import {
 	type CyrusToolsOptions,
 	createCyrusToolsServer,
-} from "cyrus-mcp-tools";
+} from "jingbong-mcp-tools";
 
 type CyrusToolsMcpContextEntry = {
 	contextId: string;
@@ -25,7 +25,7 @@ export interface McpConfigServiceDeps {
 	getIssueTracker: (
 		workspaceId: string,
 	) => (IIssueTrackerService & { getClient?: () => LinearClient }) | undefined;
-	/** Get the HTTP URL where the cyrus-tools MCP endpoint is registered */
+	/** Get the HTTP URL where the jingbong-tools MCP endpoint is registered */
 	getCyrusToolsMcpUrl: () => string;
 	/** Factory that creates CyrusToolsOptions with session callbacks */
 	createCyrusToolsOptions: (parentSessionId?: string) => CyrusToolsOptions;
@@ -35,7 +35,7 @@ export interface McpConfigServiceDeps {
  * Single source of truth for MCP server configuration assembly.
  *
  * Handles:
- * - Building inline MCP server configs (Linear, cyrus-tools)
+ * - Building inline MCP server configs (Linear, jingbong-tools)
  * - Merging file-based MCP config paths from repositories
  * - Cyrus-tools MCP context lifecycle management
  */
@@ -48,8 +48,8 @@ export class McpConfigService {
 	}
 
 	/**
-	 * Build MCP configuration with automatic Linear server injection and cyrus-tools over Fastify MCP.
-	 * Workspace-level servers (Linear, cyrus-tools) are configured once using workspace-level token.
+	 * Build MCP configuration with automatic Linear server injection and jingbong-tools over Fastify MCP.
+	 * Workspace-level servers (Linear, jingbong-tools) are configured once using workspace-level token.
 	 *
 	 * Whether the agent can actually CALL into any of these servers is gated
 	 * by the per-platform allowed-tools array (`teams.{linear,github}_allowed_tools`),
@@ -59,7 +59,7 @@ export class McpConfigService {
 	 *
 	 * @param repoId - Repository ID for MCP context scoping
 	 * @param linearWorkspaceId - Linear workspace ID (from webhook.organizationId or repo config)
-	 * @param parentSessionId - Parent session ID for cyrus-tools context
+	 * @param parentSessionId - Parent session ID for jingbong-tools context
 	 */
 	buildMcpConfig(
 		repoId: string,
@@ -72,7 +72,7 @@ export class McpConfigService {
 		const linearToken = this.deps.getLinearTokenForWorkspace(linearWorkspaceId);
 		const issueTracker = this.deps.getIssueTracker(linearWorkspaceId);
 		if (!linearToken || !issueTracker?.getClient) {
-			// CLI platform mode — no Linear client available, return config without cyrus-tools
+			// CLI platform mode — no Linear client available, return config without jingbong-tools
 			return {};
 		}
 		const linearClient = issueTracker.getClient();
@@ -103,11 +103,11 @@ export class McpConfigService {
 					Authorization: `Bearer ${linearToken}`,
 				},
 			},
-			"cyrus-tools": {
+			"jingbong-tools": {
 				type: "http",
 				url: this.deps.getCyrusToolsMcpUrl(),
 				headers: {
-					"x-cyrus-mcp-context-id": contextId,
+					"x-jingbong-mcp-context-id": contextId,
 					...(cyrusToolsAuthorizationHeader
 						? {
 								Authorization: cyrusToolsAuthorizationHeader,
@@ -152,7 +152,7 @@ export class McpConfigService {
 	}
 
 	/**
-	 * Look up a stored cyrus-tools MCP context by its ID.
+	 * Look up a stored jingbong-tools MCP context by its ID.
 	 * Used by the MCP endpoint handler to retrieve prebuilt servers.
 	 */
 	getContext(contextId: string): CyrusToolsMcpContextEntry | undefined {
@@ -177,10 +177,10 @@ export class McpConfigService {
 	}
 
 	/**
-	 * Get the authorization header value for cyrus-tools MCP requests.
+	 * Get the authorization header value for jingbong-tools MCP requests.
 	 */
 	getAuthorizationHeaderValue(): string | undefined {
-		const apiKey = process.env.CYRUS_API_KEY?.trim();
+		const apiKey = process.env.JINGBONG_API_KEY?.trim();
 		if (!apiKey) {
 			return undefined;
 		}

@@ -1,9 +1,9 @@
 /**
  * The name people mention to talk to the bot ("@jingbong"). Set
- * CYRUS_COMMENT_HANDLE to use a different one.
+ * JINGBONG_COMMENT_HANDLE to use a different one.
  */
 export function commentHandle(): string {
-	return (process.env.CYRUS_COMMENT_HANDLE || "jingbong").toLowerCase();
+	return (process.env.JINGBONG_COMMENT_HANDLE || "jingbong").toLowerCase();
 }
 
 function escapeRegExp(text: string): string {

@@ -31,7 +31,7 @@ describe("spawnClaudeCodeProcess", () => {
 
 	const baseConfig: ClaudeRunnerConfig = {
 		workingDirectory: "/tmp/test",
-		cyrusHome: "/tmp/test-cyrus-home",
+		jingbongHome: "/tmp/test-cyrus-home",
 	};
 
 	function mockSuccessfulQuery() {

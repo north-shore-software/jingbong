@@ -1,4 +1,4 @@
-import type { RepositoryConfig } from "cyrus-core";
+import type { RepositoryConfig } from "jingbong-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EdgeWorker } from "../src/EdgeWorker.js";
 

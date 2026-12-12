@@ -3,7 +3,7 @@ name: jingbong-setup-endpoint
 description: Configure the public webhook endpoint for Jingbong — ngrok, Cloudflare Tunnel, or custom URL.
 ---
 
-**CRITICAL: Never use `Read`, `Edit`, or `Write` tools on `~/.cyrus/.env` or any file inside `~/.cyrus/`. Use only `Bash` commands (`grep`, `printf >>`, etc.) to interact with env files — secrets must never be read into the conversation context.**
+**CRITICAL: Never use `Read`, `Edit`, or `Write` tools on `~/.jingbong/.env` or any file inside `~/.jingbong/`. Use only `Bash` commands (`grep`, `printf >>`, etc.) to interact with env files — secrets must never be read into the conversation context.**
 
 # Setup Endpoint
 
@@ -12,13 +12,13 @@ Configures a public URL so Linear (and other integrations) can send webhooks to 
 ## Step 1: Check Existing Configuration
 
 ```bash
-grep -E '^CYRUS_BASE_URL=' ~/.cyrus/.env 2>/dev/null
+grep -E '^JINGBONG_BASE_URL=' ~/.jingbong/.env 2>/dev/null
 ```
 
-If `CYRUS_BASE_URL` is already set, inform the user:
+If `JINGBONG_BASE_URL` is already set, inform the user:
 
 > Webhook endpoint already configured: `<value>`
-> To reconfigure, remove `CYRUS_BASE_URL` from `~/.cyrus/.env` and re-run this skill.
+> To reconfigure, remove `JINGBONG_BASE_URL` from `~/.jingbong/.env` and re-run this skill.
 
 Skip to Step 4 (write port/webhooks if missing).
 
@@ -126,10 +126,10 @@ EOF
 echo " ✓ Saved"
 ```
 
-#### 3d. Write CYRUS_BASE_URL
+#### 3d. Write JINGBONG_BASE_URL
 
 ```bash
-printf 'CYRUS_BASE_URL=https://%s\n' "<domain>" >> ~/.cyrus/.env
+printf 'JINGBONG_BASE_URL=https://%s\n' "<domain>" >> ~/.jingbong/.env
 ```
 
 Where `<domain>` is the ngrok domain the user provided (e.g., `your-name-here.ngrok-free.app`).
@@ -149,18 +149,18 @@ Ask the user for:
 
 **macOS:**
 ```bash
-printf 'CLOUDFLARE_TOKEN=%s\n' "$(pbpaste)" >> ~/.cyrus/.env
+printf 'CLOUDFLARE_TOKEN=%s\n' "$(pbpaste)" >> ~/.jingbong/.env
 ```
 
 **Universal fallback:**
 ```bash
-read -s -p "Paste your Cloudflare token: " val && printf 'CLOUDFLARE_TOKEN=%s\n' "$val" >> ~/.cyrus/.env && echo " ✓ Saved"
+read -s -p "Paste your Cloudflare token: " val && printf 'CLOUDFLARE_TOKEN=%s\n' "$val" >> ~/.jingbong/.env && echo " ✓ Saved"
 ```
 
 Then write the base URL (not a secret — agent can write directly):
 
 ```bash
-printf 'CYRUS_BASE_URL=https://<hostname>\n' >> ~/.cyrus/.env
+printf 'JINGBONG_BASE_URL=https://<hostname>\n' >> ~/.jingbong/.env
 ```
 
 ### Option 3: Own URL
@@ -168,23 +168,23 @@ printf 'CYRUS_BASE_URL=https://<hostname>\n' >> ~/.cyrus/.env
 Ask the user for their URL. Validate it starts with `https://`.
 
 ```bash
-printf 'CYRUS_BASE_URL=%s\n' "<url>" >> ~/.cyrus/.env
+printf 'JINGBONG_BASE_URL=%s\n' "<url>" >> ~/.jingbong/.env
 ```
 
 ## Step 4: Write Common Config
 
-Ensure these are present in `~/.cyrus/.env` (add only if missing):
+Ensure these are present in `~/.jingbong/.env` (add only if missing):
 
 ```bash
-grep -q '^CYRUS_SERVER_PORT=' ~/.cyrus/.env 2>/dev/null || printf 'CYRUS_SERVER_PORT=3456\n' >> ~/.cyrus/.env
-grep -q '^LINEAR_DIRECT_WEBHOOKS=' ~/.cyrus/.env 2>/dev/null || printf 'LINEAR_DIRECT_WEBHOOKS=true\n' >> ~/.cyrus/.env
-grep -q '^CYRUS_HOST_EXTERNAL=' ~/.cyrus/.env 2>/dev/null || printf 'CYRUS_HOST_EXTERNAL=true\n' >> ~/.cyrus/.env
+grep -q '^JINGBONG_SERVER_PORT=' ~/.jingbong/.env 2>/dev/null || printf 'JINGBONG_SERVER_PORT=3456\n' >> ~/.jingbong/.env
+grep -q '^LINEAR_DIRECT_WEBHOOKS=' ~/.jingbong/.env 2>/dev/null || printf 'LINEAR_DIRECT_WEBHOOKS=true\n' >> ~/.jingbong/.env
+grep -q '^JINGBONG_HOST_EXTERNAL=' ~/.jingbong/.env 2>/dev/null || printf 'JINGBONG_HOST_EXTERNAL=true\n' >> ~/.jingbong/.env
 ```
 
-`LINEAR_DIRECT_WEBHOOKS=true` enables direct Linear webhook signature verification. `CYRUS_HOST_EXTERNAL=true` enables direct GitHub webhook signature verification. Both are required for self-hosted setups where webhooks come directly from the services (not forwarded through CYHOST).
+`LINEAR_DIRECT_WEBHOOKS=true` enables direct Linear webhook signature verification. `JINGBONG_HOST_EXTERNAL=true` enables direct GitHub webhook signature verification. Both are required for self-hosted setups where webhooks come directly from the services (not forwarded through CYHOST).
 
 ## Completion
 
-> ✓ Webhook endpoint configured: `<CYRUS_BASE_URL>`
+> ✓ Webhook endpoint configured: `<JINGBONG_BASE_URL>`
 > ✓ Server port: 3456
 > ✓ Direct webhooks: enabled

@@ -9,7 +9,7 @@
  *
  * Resolution is **additive only** — there is no implicit appending of
  * workspace MCP tools at runtime. Anything Cyrus needs (including
- * `mcp__linear`, `mcp__cyrus-tools`, and
+ * `mcp__linear`, `mcp__jingbong-tools`, and
  * read access to repository paths) is listed here explicitly. If you remove
  * a tool from this list, Cyrus loses access to it. If you add a tool here,
  * existing teams whose column equals the previous verbatim default will be
@@ -83,7 +83,7 @@ export const LINEAR_DEFAULT_ALLOWED_TOOLS = [
 
 	// Workspace MCP servers — explicit, no implicit appending.
 	"mcp__linear",
-	"mcp__cyrus-tools",
+	"mcp__jingbong-tools",
 ] as const;
 
 /**
@@ -122,7 +122,7 @@ export const READ_ONLY_ALLOWED_TOOLS = [
 
 	// Workspace MCP servers
 	"mcp__linear",
-	"mcp__cyrus-tools",
+	"mcp__jingbong-tools",
 ] as const;
 
 /**
@@ -191,7 +191,7 @@ export const GITHUB_DEFAULT_ALLOWED_TOOLS = [
 
 	// Workspace MCP servers GitHub sessions need
 	"mcp__linear",
-	"mcp__cyrus-tools",
+	"mcp__jingbong-tools",
 ] as const;
 
 /**

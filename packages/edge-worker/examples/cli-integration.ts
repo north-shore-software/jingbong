@@ -7,7 +7,7 @@
  * - File-based configuration
  */
 
-import { EdgeWorker } from "cyrus-edge-worker";
+import { EdgeWorker } from "jingbong-edge-worker";
 import { FSWorkspaceService } from "../cli/adapters/FSWorkspaceService";
 import { OAuthHelper } from "../cli/utils/OAuthHelper";
 

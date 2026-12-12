@@ -56,12 +56,12 @@ Configure:
 - **GitHub webhooks** (for PR mentions): subscribe your GitHub App or repository
   webhook to **Issue comments**, **Pull request review comments**, and **Pull
   request reviews**, pointing to your Jingbong endpoint. Each repository's
-  `githubUrl` in `~/.cyrus/config.json` must match the repository's current
+  `githubUrl` in `~/.jingbong/config.json` must match the repository's current
   `owner/repo`.
 
 ## Runners & sandboxing
 
-Sessions use whichever agent CLI you configure in `~/.cyrus/config.json` (or
+Sessions use whichever agent CLI you configure in `~/.jingbong/config.json` (or
 select via issue labels / `[agent=...]` / `[model=...]` description selectors):
 **OpenCode**, **Claude Code**, **Codex**, or **Gemini**.
 
@@ -75,7 +75,7 @@ select via issue labels / `[agent=...]` / `[model=...]` description selectors):
   - **Codex** automatically runs with `sandbox: "read-only"` for read-only
     sessions.
 - **Writable isolation:** Every writable session (`build` and writable PR
-  follow-ups) strips secrets from `~/.cyrus/.env` and environment variables
+  follow-ups) strips secrets from `~/.jingbong/.env` and environment variables
   matching `TOKEN`, `SECRET`, `PASSWORD`, `PRIVATE`, `API_KEY`, or `CREDENTIAL`,
   and disallows `git push` and `gh` inside the agent so only Jingbong publishes
   changes.
@@ -83,17 +83,17 @@ select via issue labels / `[agent=...]` / `[model=...]` description selectors):
     [bubblewrap](https://github.com/containers/bubblewrap)
     (`apt install bubblewrap`). Inside the sandbox, writes are restricted to the
     session worktree, its git metadata directories, the OpenCode state root, and
-    any configured `sandbox.writablePaths`, while `~/.cyrus` and credential
+    any configured `sandbox.writablePaths`, while `~/.jingbong` and credential
     files in `$HOME` are hidden.
 
 ## Settings
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `CYRUS_COMMENT_HANDLE` | `jingbong` | The `@handle` people mention on Linear and GitHub. |
-| `CYRUS_SKILLS_DIR` | `~/.cyrus/skills` | Directory for custom skills or overrides of bundled skills (`cp`, `opt`, `build`). |
-| `CYRUS_WORKTREES_DIR` | `~/.cyrus/worktrees` | Base directory for ephemeral session worktrees. |
-| `CYRUS_REPOS_DIR` | `~/.cyrus/repos` | Base directory for cloned repositories. |
+| `JINGBONG_COMMENT_HANDLE` | `jingbong` | The `@handle` people mention on Linear and GitHub. |
+| `JINGBONG_SKILLS_DIR` | `~/.jingbong/skills` | Directory for custom skills or overrides of bundled skills (`cp`, `opt`, `build`). |
+| `JINGBONG_WORKTREES_DIR` | `~/.jingbong/worktrees` | Base directory for ephemeral session worktrees. |
+| `JINGBONG_REPOS_DIR` | `~/.jingbong/repos` | Base directory for cloned repositories. |
 | `GITHUB_BOT_USERNAME` | *(required for writable sessions)* | GitHub App bot username (without `[bot]`). |
 
 The bundled skills (`cp`, `opt`, `build`) live in
@@ -103,9 +103,9 @@ The bundled skills (`cp`, `opt`, `build`) live in
 
 | Path | What it is |
 | --- | --- |
-| `~/.cyrus/config.json` | Workspace, repository, runner, and sandbox configuration. |
-| `~/.cyrus/.env` | Credentials and environment variables (stripped from writable sandboxes). |
-| `~/.cyrus/worktrees/<ISSUE-ID>/<sessionKey>/` | Ephemeral session worktree (or parent folder with `/<repoName>/` subfolders for multi-repo sessions). Removed after each run and recreated from the recorded commit or branch on follow-up. |
-| `~/.cyrus/state/edge-worker-state.json` | Persisted sessions, recorded checkouts, Linear thread → session and GitHub PR → session mappings, and repository routing cache. |
-| `~/.cyrus/state/opt-reactions.json` | Comments that `🤔` has already run `opt` for. Delete an entry to allow a rerun. |
-| `~/.cyrus/skills/<name>/SKILL.md` | Optional local custom skills or overrides of bundled skills. |
+| `~/.jingbong/config.json` | Workspace, repository, runner, and sandbox configuration. |
+| `~/.jingbong/.env` | Credentials and environment variables (stripped from writable sandboxes). |
+| `~/.jingbong/worktrees/<ISSUE-ID>/<sessionKey>/` | Ephemeral session worktree (or parent folder with `/<repoName>/` subfolders for multi-repo sessions). Removed after each run and recreated from the recorded commit or branch on follow-up. |
+| `~/.jingbong/state/edge-worker-state.json` | Persisted sessions, recorded checkouts, Linear thread → session and GitHub PR → session mappings, and repository routing cache. |
+| `~/.jingbong/state/opt-reactions.json` | Comments that `🤔` has already run `opt` for. Delete an entry to allow a rerun. |
+| `~/.jingbong/skills/<name>/SKILL.md` | Optional local custom skills or overrides of bundled skills. |

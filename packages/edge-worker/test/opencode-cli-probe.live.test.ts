@@ -1,7 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { OpenCodeRunner } from "cyrus-opencode-runner";
+import { OpenCodeRunner } from "jingbong-opencode-runner";
 import { describe, expect, it } from "vitest";
 
 const liveEnabled = process.env.OPENCODE_LIVE === "1";
@@ -13,7 +13,7 @@ describeLive("OpenCode CLI live probe", () => {
 		const runner = new OpenCodeRunner({
 			openCodePath: process.env.OPENCODE_PATH,
 			workingDirectory: dir,
-			cyrusHome: dir,
+			jingbongHome: dir,
 			model: process.env.OPENCODE_PROBE_MODEL,
 			title: "Cyrus OpenCode live probe",
 			allowedTools: ["Read(**)", "Bash(ls:*)"],
@@ -47,7 +47,7 @@ describeLive("OpenCode CLI live probe", () => {
 describe("OpenCode CLI live probe guard", () => {
 	it("documents the opt-in command", () => {
 		expect(
-			"OPENCODE_LIVE=1 OPENCODE_PROBE_MODEL=openai/gpt-5.5 pnpm --filter cyrus-edge-worker exec vitest run test/opencode-cli-probe.live.test.ts",
+			"OPENCODE_LIVE=1 OPENCODE_PROBE_MODEL=openai/gpt-5.5 pnpm --filter jingbong-edge-worker exec vitest run test/opencode-cli-probe.live.test.ts",
 		).toContain("OPENCODE_LIVE=1");
 	});
 });

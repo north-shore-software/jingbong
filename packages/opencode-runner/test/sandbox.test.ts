@@ -5,14 +5,18 @@ import { describe, expect, it } from "vitest";
 import { buildSandboxArgs } from "../src/sandbox.js";
 
 describe("buildSandboxArgs", () => {
-	it("empties cyrusHome except the read-write paths and hides credentials", () => {
-		const home = mkdtempSync(join(tmpdir(), "cyrus-sandbox-"));
-		const cyrusHome = join(home, ".cyrus");
+	it("empties jingbongHome except the read-write paths and hides credentials", () => {
+		const home = mkdtempSync(join(tmpdir(), "jingbong-sandbox-"));
+		const jingbongHome = join(home, ".jingbong");
 		mkdirSync(join(home, ".ssh"));
 		writeFileSync(join(home, ".claude.json"), "{}");
-		const build = join(cyrusHome, "builds", "DEF-1");
+		const build = join(jingbongHome, "builds", "DEF-1");
 
-		const args = buildSandboxArgs({ readWritePaths: [build] }, cyrusHome, home);
+		const args = buildSandboxArgs(
+			{ readWritePaths: [build] },
+			jingbongHome,
+			home,
+		);
 
 		expect(args.slice(0, 9)).toEqual([
 			"--dev-bind",
@@ -23,7 +27,7 @@ describe("buildSandboxArgs", () => {
 			"/proc",
 			"--die-with-parent",
 			"--tmpfs",
-			cyrusHome,
+			jingbongHome,
 		]);
 		expect(args).toContain("--bind");
 		expect(

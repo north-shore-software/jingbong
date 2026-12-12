@@ -11,13 +11,13 @@ import type {
 	SDKAssistantMessage,
 	SDKResultMessage,
 	SDKUserMessage,
-} from "cyrus-core";
+} from "jingbong-core";
 import { describe, expect, it, vi } from "vitest";
 import { OpenCodeRunner } from "../src/OpenCodeRunner.js";
 import { SimpleOpenCodeRunner } from "../src/SimpleOpenCodeRunner.js";
 
 function makeTempDir(): string {
-	return mkdtempSync(join(tmpdir(), "cyrus-opencode-runner-"));
+	return mkdtempSync(join(tmpdir(), "jingbong-opencode-runner-"));
 }
 
 function fixtureLines(
@@ -61,7 +61,7 @@ process.stdout.write(${JSON.stringify(fixtureLines())});`,
 		const runner = new OpenCodeRunner({
 			openCodePath: opencodePath,
 			workingDirectory: dir,
-			cyrusHome: dir,
+			jingbongHome: dir,
 			standalone: true,
 		});
 
@@ -86,7 +86,7 @@ process.stdout.write(${JSON.stringify(fixtureLines())});`,
 		const runner = new OpenCodeRunner({
 			openCodePath: opencodePath,
 			workingDirectory: dir,
-			cyrusHome: dir,
+			jingbongHome: dir,
 			title: "NG-61 OpenCode runner",
 			model: "anthropic/claude-sonnet-4.5",
 			agent: "build",
@@ -190,7 +190,7 @@ process.stdout.write(${JSON.stringify(fixtureLines())});`,
 		const runner = new OpenCodeRunner({
 			openCodePath: opencodePath,
 			workingDirectory: dir,
-			cyrusHome: dir,
+			jingbongHome: dir,
 			model: "openai/gpt-5.5",
 		});
 
@@ -220,7 +220,7 @@ process.stdout.write(${JSON.stringify(fixtureLines())});`,
 		const runner = new OpenCodeRunner({
 			openCodePath: opencodePath,
 			workingDirectory: dir,
-			cyrusHome: dir,
+			jingbongHome: dir,
 			model: "opencode/kimi-k2.7-code",
 			onError: (error) => errors.push(error),
 		});
@@ -251,7 +251,7 @@ process.stdout.write(${JSON.stringify(fixtureLines())});`,
 		const runner = new OpenCodeRunner({
 			openCodePath: opencodePath,
 			workingDirectory: dir,
-			cyrusHome: dir,
+			jingbongHome: dir,
 			model: "openai/unknown-model",
 			onError: (error) => errors.push(error),
 		});
@@ -278,7 +278,7 @@ process.stdout.write(${JSON.stringify(fixtureLines())});`,
 		const runner = new OpenCodeRunner({
 			openCodePath: opencodePath,
 			workingDirectory: dir,
-			cyrusHome: dir,
+			jingbongHome: dir,
 			model: "openai/gpt-5.5",
 		});
 
@@ -415,7 +415,7 @@ process.stdout.write(${JSON.stringify(fixtureLines())});`,
 		const runner = new OpenCodeRunner({
 			openCodePath: opencodePath,
 			workingDirectory: dir,
-			cyrusHome: dir,
+			jingbongHome: dir,
 		});
 
 		await runner.start("Replay aborted tool calls");
@@ -482,7 +482,7 @@ process.stdout.write(${JSON.stringify(fixtureLines())});`,
 		const runner = new OpenCodeRunner({
 			openCodePath: opencodePath,
 			workingDirectory: dir,
-			cyrusHome: dir,
+			jingbongHome: dir,
 			title: "Resume OpenCode",
 			resumeSessionId: "oc_existing",
 		});
@@ -505,7 +505,7 @@ process.stdout.write(${JSON.stringify(fixtureLines())});`,
 		const runner = new OpenCodeRunner({
 			openCodePath: opencodePath,
 			workingDirectory: dir,
-			cyrusHome: dir,
+			jingbongHome: dir,
 			appendSystemPrompt: "Use terse answers",
 		});
 
@@ -525,7 +525,7 @@ process.stdout.write(${JSON.stringify(fixtureLines())});`,
 		const runner = new OpenCodeRunner({
 			openCodePath: opencodePath,
 			workingDirectory: dir,
-			cyrusHome: dir,
+			jingbongHome: dir,
 			maxTurns: 3,
 			fallbackModel: "anthropic/claude-haiku-4.5",
 		});
@@ -563,7 +563,7 @@ process.stdout.write(${JSON.stringify(fixtureLines())});
 		const runner = new OpenCodeRunner({
 			openCodePath: opencodePath,
 			workingDirectory: dir,
-			cyrusHome: dir,
+			jingbongHome: dir,
 			env: {
 				XDG_STATE_HOME: "/parent/state",
 				XDG_CACHE_HOME: "/parent/cache",
@@ -622,7 +622,7 @@ process.stdout.write(JSON.stringify({ type: "step_finish", result: "approve" }) 
 		);
 		const runner = new SimpleOpenCodeRunner({
 			validResponses: ["approve", "reject"] as const,
-			cyrusHome: dir,
+			jingbongHome: dir,
 			workingDirectory: dir,
 			openCodePath: opencodePath,
 		} as any);
@@ -654,7 +654,7 @@ process.stdout.write(JSON.stringify({ type: "step_finish", result: "approve" }) 
 		);
 		const runner = new SimpleOpenCodeRunner({
 			validResponses: ["approve", "reject"] as const,
-			cyrusHome: dir,
+			jingbongHome: dir,
 			workingDirectory: dir,
 			openCodePath: opencodePath,
 		} as any);
@@ -715,7 +715,7 @@ process.stdout.write(${JSON.stringify(fixtureLines())});
 		const runner = new OpenCodeRunner({
 			openCodePath: opencodePath,
 			workingDirectory: dir,
-			cyrusHome: dir,
+			jingbongHome: dir,
 			opencodeStateScope: "shared",
 			allowedTools: ["Skill"],
 			plugins: [{ type: "local", path: pluginPath } as any],
@@ -748,7 +748,7 @@ setTimeout(() => process.exit(0), 3000);
 		const runner = new OpenCodeRunner({
 			openCodePath: opencodePath,
 			workingDirectory: dir,
-			cyrusHome: dir,
+			jingbongHome: dir,
 		});
 
 		const startPromise = runner.start("Long task");
@@ -778,7 +778,7 @@ setInterval(() => {}, 1000);
 		const runner = new OpenCodeRunner({
 			openCodePath: opencodePath,
 			workingDirectory: dir,
-			cyrusHome: dir,
+			jingbongHome: dir,
 			inactivityTimeoutMs: 25,
 			onError: (error) => errors.push(error),
 		});
@@ -811,7 +811,7 @@ setTimeout(() => process.exit(0), 60);
 		const runner = new OpenCodeRunner({
 			openCodePath: opencodePath,
 			workingDirectory: dir,
-			cyrusHome: dir,
+			jingbongHome: dir,
 			inactivityTimeoutMs: 0,
 		});
 
@@ -834,7 +834,7 @@ setTimeout(() => process.exit(0), 60);
 		const runner = new OpenCodeRunner({
 			openCodePath: join(dir, "missing-opencode"),
 			workingDirectory: dir,
-			cyrusHome: dir,
+			jingbongHome: dir,
 			onError: (error) => errors.push(error),
 			onComplete: () => completeCount++,
 			onMessage: (message) => messages.push(message),

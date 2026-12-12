@@ -1,6 +1,6 @@
-import type { EdgeWorkerConfig, Issue, RepositoryConfig } from "cyrus-core";
-import type { GitService } from "cyrus-edge-worker";
-import { EdgeWorker } from "cyrus-edge-worker";
+import type { EdgeWorkerConfig, Issue, RepositoryConfig } from "jingbong-core";
+import type { GitService } from "jingbong-edge-worker";
+import { EdgeWorker } from "jingbong-edge-worker";
 import { DEFAULT_SERVER_PORT, parsePort } from "../config/constants.js";
 import type { ConfigService } from "./ConfigService.js";
 import type { Logger } from "./Logger.js";
@@ -30,7 +30,7 @@ export class WorkerService {
 	constructor(
 		private configService: ConfigService,
 		_gitService: GitService,
-		private cyrusHome: string,
+		private jingbongHome: string,
 		private logger: Logger,
 		private version?: string,
 	) {}
@@ -65,7 +65,7 @@ export class WorkerService {
 
 		// Determine if using external host
 		const isExternalHost =
-			process.env.CYRUS_HOST_EXTERNAL?.toLowerCase().trim() === "true";
+			process.env.JINGBONG_HOST_EXTERNAL?.toLowerCase().trim() === "true";
 
 		// Load config once for model defaults
 		const edgeConfig = this.configService.load();
@@ -83,7 +83,7 @@ export class WorkerService {
 			...edgeConfig,
 			version: this.version,
 			repositories,
-			cyrusHome: this.cyrusHome,
+			jingbongHome: this.jingbongHome,
 			linearAllowedTools:
 				parseToolEnv(process.env.LINEAR_ALLOWED_TOOLS) ??
 				edgeConfig.linearAllowedTools,
@@ -93,38 +93,43 @@ export class WorkerService {
 			// Model configuration: environment variables take precedence over config file.
 			// Legacy env vars/keys are still accepted for backwards compatibility.
 			claudeDefaultModel:
-				process.env.CYRUS_CLAUDE_DEFAULT_MODEL ||
-				process.env.CYRUS_DEFAULT_MODEL ||
+				process.env.JINGBONG_CLAUDE_DEFAULT_MODEL ||
+				process.env.JINGBONG_DEFAULT_MODEL ||
 				edgeConfig.claudeDefaultModel ||
 				edgeConfig.defaultModel,
 			claudeDefaultFallbackModel:
-				process.env.CYRUS_CLAUDE_DEFAULT_FALLBACK_MODEL ||
-				process.env.CYRUS_DEFAULT_FALLBACK_MODEL ||
+				process.env.JINGBONG_CLAUDE_DEFAULT_FALLBACK_MODEL ||
+				process.env.JINGBONG_DEFAULT_FALLBACK_MODEL ||
 				edgeConfig.claudeDefaultFallbackModel ||
 				edgeConfig.defaultFallbackModel,
 			geminiDefaultModel:
-				process.env.CYRUS_GEMINI_DEFAULT_MODEL || edgeConfig.geminiDefaultModel,
+				process.env.JINGBONG_GEMINI_DEFAULT_MODEL ||
+				edgeConfig.geminiDefaultModel,
 			codexDefaultModel:
-				process.env.CYRUS_CODEX_DEFAULT_MODEL || edgeConfig.codexDefaultModel,
+				process.env.JINGBONG_CODEX_DEFAULT_MODEL ||
+				edgeConfig.codexDefaultModel,
 			opencodeDefaultModel:
-				process.env.CYRUS_OPENCODE_DEFAULT_MODEL ||
+				process.env.JINGBONG_OPENCODE_DEFAULT_MODEL ||
 				edgeConfig.opencodeDefaultModel,
 			opencodeDefaultFallbackModel:
-				process.env.CYRUS_OPENCODE_DEFAULT_FALLBACK_MODEL ||
+				process.env.JINGBONG_OPENCODE_DEFAULT_FALLBACK_MODEL ||
 				edgeConfig.opencodeDefaultFallbackModel,
 			inferOpenCodeRunnerFromProviderModel:
 				parseBooleanEnv(
-					process.env.CYRUS_INFER_OPENCODE_RUNNER_FROM_PROVIDER_MODEL,
+					process.env.JINGBONG_INFER_OPENCODE_RUNNER_FROM_PROVIDER_MODEL,
 				) ?? edgeConfig.inferOpenCodeRunnerFromProviderModel,
 			defaultRunner:
-				(process.env.CYRUS_DEFAULT_RUNNER as
+				(process.env.JINGBONG_DEFAULT_RUNNER as
 					| "claude"
 					| "gemini"
 					| "codex"
 					| "opencode"
 					| undefined) || edgeConfig.defaultRunner,
-			webhookBaseUrl: process.env.CYRUS_BASE_URL,
-			serverPort: parsePort(process.env.CYRUS_SERVER_PORT, DEFAULT_SERVER_PORT),
+			webhookBaseUrl: process.env.JINGBONG_BASE_URL,
+			serverPort: parsePort(
+				process.env.JINGBONG_SERVER_PORT,
+				DEFAULT_SERVER_PORT,
+			),
 			serverHost: isExternalHost ? "0.0.0.0" : "localhost",
 			ngrokAuthToken,
 			handlers: {

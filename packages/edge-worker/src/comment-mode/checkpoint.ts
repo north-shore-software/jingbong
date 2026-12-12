@@ -1,5 +1,5 @@
-import type { ILogger } from "cyrus-core";
-import type { LinearIssueTrackerService } from "cyrus-linear-event-transport";
+import type { ILogger } from "jingbong-core";
+import type { LinearIssueTrackerService } from "jingbong-linear-event-transport";
 import {
 	isCheckpointWriteUp,
 	isOpenQuestion,

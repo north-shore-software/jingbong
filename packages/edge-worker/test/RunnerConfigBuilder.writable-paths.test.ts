@@ -1,4 +1,8 @@
-import type { CyrusAgentSession, ILogger, RepositoryConfig } from "cyrus-core";
+import type {
+	CyrusAgentSession,
+	ILogger,
+	RepositoryConfig,
+} from "jingbong-core";
 import { describe, expect, it } from "vitest";
 import {
 	type IMcpConfigProvider,
@@ -48,7 +52,7 @@ function build(opts: {
 		allowedTools: opts.allowedTools,
 		allowedDirectories: ["/repos/repo-a"],
 		disallowedTools: [],
-		cyrusHome: "/tmp/cyrus-home",
+		jingbongHome: "/tmp/cyrus-home",
 		linearWorkspaceId: "ws-1",
 		logger: silentLogger,
 		onMessage: () => {},

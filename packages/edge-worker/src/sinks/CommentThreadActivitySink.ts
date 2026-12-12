@@ -1,4 +1,4 @@
-import type { AgentActivityContent, IIssueTrackerService } from "cyrus-core";
+import type { AgentActivityContent, IIssueTrackerService } from "jingbong-core";
 import type {
 	ActivityPostOptions,
 	ActivityPostResult,

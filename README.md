@@ -31,9 +31,8 @@ pnpm build
 pnpm test:packages:run
 ```
 
-The command is `jingbong` (`cyrus` still works as an alias). Package names,
-`CYRUS_*` environment variables and the `~/.cyrus` config directory are still
-inherited from Cyrus. See [`docs/`](./docs) or [jingbong.dev/docs](https://jingbong.dev/docs/):
+The command is `jingbong`, configuration lives in `~/.jingbong`, and
+environment variables use the `JINGBONG_*` prefix. See [`docs/`](./docs) or [jingbong.dev/docs](https://jingbong.dev/docs/):
 
 - [Overview](./docs/index.md)
 - [How to interact](./docs/interacting.md)

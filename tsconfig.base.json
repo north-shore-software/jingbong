@@ -20,17 +20,17 @@
 		"noFallthroughCasesInSwitch": true,
 		"noUncheckedIndexedAccess": true,
 		"paths": {
-			"cyrus-core": ["./packages/core"],
+			"jingbong-core": ["./packages/core"],
 			"cyrus-claude-parser": ["./packages/claude-parser"],
 			"cyrus-linear-client": ["./packages/linear-client"],
 			"cyrus-history-stream": ["./packages/history-stream"],
-			"cyrus-edge-worker": ["./packages/edge-worker"],
-			"cyrus-claude-runner": ["./packages/claude-runner"],
-			"cyrus-codex-runner": ["./packages/codex-runner"],
-			"cyrus-gemini-runner": ["./packages/gemini-runner"],
-			"cyrus-mcp-tools": ["./packages/mcp-tools"],
-			"cyrus-simple-agent-runner": ["./packages/simple-agent-runner"],
-			"cyrus-linear-event-transport": ["./packages/linear-event-transport"]
+			"jingbong-edge-worker": ["./packages/edge-worker"],
+			"jingbong-claude-runner": ["./packages/claude-runner"],
+			"jingbong-codex-runner": ["./packages/codex-runner"],
+			"jingbong-gemini-runner": ["./packages/gemini-runner"],
+			"jingbong-mcp-tools": ["./packages/mcp-tools"],
+			"jingbong-simple-agent-runner": ["./packages/simple-agent-runner"],
+			"jingbong-linear-event-transport": ["./packages/linear-event-transport"]
 		}
 	},
 	"exclude": ["node_modules", "dist", "build"]

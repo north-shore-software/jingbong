@@ -4,10 +4,10 @@ import {
 	type LogContext,
 	type LogEventAttributes,
 	type LogLevel,
-} from "cyrus-core";
+} from "jingbong-core";
 
-// Re-export LogLevel from cyrus-core so existing consumers don't break
-export { LogLevel } from "cyrus-core";
+// Re-export LogLevel from jingbong-core so existing consumers don't break
+export { LogLevel } from "jingbong-core";
 
 /**
  * Logger configuration options

@@ -1,12 +1,12 @@
 import { delimiter, isAbsolute } from "node:path";
-import { resolvePath } from "cyrus-core";
+import { resolvePath } from "jingbong-core";
 
 /** Env var listing extra Codex-writable paths (comma- or path-delimiter-separated). */
-export const SANDBOX_WRITABLE_PATHS_ENV = "CYRUS_SANDBOX_WRITABLE_PATHS";
+export const SANDBOX_WRITABLE_PATHS_ENV = "JINGBONG_SANDBOX_WRITABLE_PATHS";
 
 /**
  * Resolve the operator-whitelisted extra writable paths from
- * `config.sandbox.writablePaths` plus the `CYRUS_SANDBOX_WRITABLE_PATHS` env
+ * `config.sandbox.writablePaths` plus the `JINGBONG_SANDBOX_WRITABLE_PATHS` env
  * var. `~/` is expanded; entries that are not absolute after expansion are
  * dropped (a relative path would otherwise resolve against the Cyrus process
  * cwd, not the session worktree).

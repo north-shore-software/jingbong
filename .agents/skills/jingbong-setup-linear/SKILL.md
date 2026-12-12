@@ -3,7 +3,7 @@ name: jingbong-setup-linear
 description: Create a Linear OAuth application and configure Jingbong to use it — supports agent-browser automation or guided manual setup.
 ---
 
-**CRITICAL: Never use `Read`, `Edit`, or `Write` tools on `~/.cyrus/.env` or any file inside `~/.cyrus/`. Use only `Bash` commands (`grep`, `printf >>`, etc.) to interact with env files — secrets must never be read into the conversation context. Never scrape, extract, or read secret values from web pages — guide the user to copy them manually.**
+**CRITICAL: Never use `Read`, `Edit`, or `Write` tools on `~/.jingbong/.env` or any file inside `~/.jingbong/`. Use only `Bash` commands (`grep`, `printf >>`, etc.) to interact with env files — secrets must never be read into the conversation context. Never scrape, extract, or read secret values from web pages — guide the user to copy them manually.**
 
 # Setup Linear
 
@@ -12,28 +12,28 @@ Creates a Linear OAuth application and configures credentials so Jingbong can re
 ## Step 1: Check Existing Configuration
 
 ```bash
-grep -E '^LINEAR_CLIENT_ID=' ~/.cyrus/.env 2>/dev/null
+grep -E '^LINEAR_CLIENT_ID=' ~/.jingbong/.env 2>/dev/null
 ```
 
 If `LINEAR_CLIENT_ID` is already set, check if OAuth is also complete:
 
 ```bash
-grep -q '"workspaces"' ~/.cyrus/config.json 2>/dev/null && echo "configured" || echo "not configured"
+grep -q '"workspaces"' ~/.jingbong/config.json 2>/dev/null && echo "configured" || echo "not configured"
 ```
 
 If both are set, inform the user:
 
 > Linear is already configured. Skipping this step.
-> To reconfigure, remove `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET`, and `LINEAR_WEBHOOK_SECRET` from `~/.cyrus/.env` and re-run.
+> To reconfigure, remove `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET`, and `LINEAR_WEBHOOK_SECRET` from `~/.jingbong/.env` and re-run.
 
 Skip to completion.
 
-## Step 2: Get CYRUS_BASE_URL
+## Step 2: Get JINGBONG_BASE_URL
 
 Read the base URL from the env file (set by `setup-endpoint`):
 
 ```bash
-grep '^CYRUS_BASE_URL=' ~/.cyrus/.env | cut -d= -f2-
+grep '^JINGBONG_BASE_URL=' ~/.jingbong/.env | cut -d= -f2-
 ```
 
 This is needed for the callback and webhook URLs.
@@ -47,13 +47,13 @@ Linear OAuth apps must be created from a manifest-backed setup URL. Do not creat
 Generate a JSON OAuth app manifest and encode it into Linear's `manifest` query parameter:
 
 ```bash
-CYRUS_BASE_URL="<CYRUS_BASE_URL>" \
+JINGBONG_BASE_URL="<JINGBONG_BASE_URL>" \
 AGENT_NAME="<AGENT_NAME>" \
 AGENT_DESCRIPTION="<AGENT_DESCRIPTION>" \
 node <<'NODE'
 const fs = require("node:fs");
 
-const baseUrl = process.env.CYRUS_BASE_URL.replace(/\/+$/, "");
+const baseUrl = process.env.JINGBONG_BASE_URL.replace(/\/+$/, "");
 const agentName = process.env.AGENT_NAME || "Jingbong";
 const agentDescription =
 	process.env.AGENT_DESCRIPTION || "AI coding agent for automated development";
@@ -120,8 +120,8 @@ Review only non-secret fields:
 - Application name matches `<AGENT_NAME>`
 - Developer name is `Self-hosted`
 - Developer URL is `https://github.com/north-shore-software/jingbong`
-- Redirect callback URLs contains `<CYRUS_BASE_URL>/callback`
-- Webhook is enabled with URL `<CYRUS_BASE_URL>/linear-webhook`
+- Redirect callback URLs contains `<JINGBONG_BASE_URL>/callback`
+- Webhook is enabled with URL `<JINGBONG_BASE_URL>/linear-webhook`
 - Event types include Agent session events, Inbox notifications, Permission changes, and Issues
 - Public/distribution is private or disabled
 
@@ -159,8 +159,8 @@ Guide the user through manual creation:
 >    - **Application name:** `<AGENT_NAME>`
 >    - **Developer name:** `Self-hosted`
 >    - **Developer URL:** `https://github.com/north-shore-software/jingbong`
->    - **Redirect callback URLs:** `<CYRUS_BASE_URL>/callback`
->    - **Webhook URL:** `<CYRUS_BASE_URL>/linear-webhook`
+>    - **Redirect callback URLs:** `<JINGBONG_BASE_URL>/callback`
+>    - **Webhook URL:** `<JINGBONG_BASE_URL>/linear-webhook`
 >    - **Webhook:** ✓ enabled
 >    - **Event types:** ✓ Agent session events, ✓ Inbox notifications, ✓ Permission changes, ✓ Issues
 >    - **Public:** ✗ leave disabled (this is a private self-hosted app)
@@ -176,25 +176,25 @@ Proceed to Step 4.
 ### 4a. Add credential placeholders
 
 ```bash
-grep -q '^LINEAR_CLIENT_ID=' ~/.cyrus/.env || echo 'LINEAR_CLIENT_ID=' >> ~/.cyrus/.env
-grep -q '^LINEAR_CLIENT_SECRET=' ~/.cyrus/.env || echo 'LINEAR_CLIENT_SECRET=' >> ~/.cyrus/.env
-grep -q '^LINEAR_WEBHOOK_SECRET=' ~/.cyrus/.env || echo 'LINEAR_WEBHOOK_SECRET=' >> ~/.cyrus/.env
+grep -q '^LINEAR_CLIENT_ID=' ~/.jingbong/.env || echo 'LINEAR_CLIENT_ID=' >> ~/.jingbong/.env
+grep -q '^LINEAR_CLIENT_SECRET=' ~/.jingbong/.env || echo 'LINEAR_CLIENT_SECRET=' >> ~/.jingbong/.env
+grep -q '^LINEAR_WEBHOOK_SECRET=' ~/.jingbong/.env || echo 'LINEAR_WEBHOOK_SECRET=' >> ~/.jingbong/.env
 ```
 
 ### 4b. Open env file for editing
 
 ```bash
 # macOS
-code --new-window ~/.cyrus/.env 2>/dev/null || open -a TextEdit ~/.cyrus/.env
+code --new-window ~/.jingbong/.env 2>/dev/null || open -a TextEdit ~/.jingbong/.env
 # Linux
-code --new-window ~/.cyrus/.env 2>/dev/null || xdg-open ~/.cyrus/.env
+code --new-window ~/.jingbong/.env 2>/dev/null || xdg-open ~/.jingbong/.env
 ```
 
 ### 4c. Guide the user
 
 Tell the user:
 
-> I've opened `~/.cyrus/.env`. You need to paste three values from your Linear app settings page:
+> I've opened `~/.jingbong/.env`. You need to paste three values from your Linear app settings page:
 >
 > 1. **Client ID** — copy it and paste after `LINEAR_CLIENT_ID=`
 > 2. **Client Secret** — click the copy button next to it (it's masked with dots), paste after `LINEAR_CLIENT_SECRET=`
@@ -207,9 +207,9 @@ Tell the user:
 After the user confirms they've saved:
 
 ```bash
-grep -c '^LINEAR_CLIENT_ID=.' ~/.cyrus/.env
-grep -c '^LINEAR_CLIENT_SECRET=.' ~/.cyrus/.env
-grep -c '^LINEAR_WEBHOOK_SECRET=.' ~/.cyrus/.env
+grep -c '^LINEAR_CLIENT_ID=.' ~/.jingbong/.env
+grep -c '^LINEAR_CLIENT_SECRET=.' ~/.jingbong/.env
+grep -c '^LINEAR_WEBHOOK_SECRET=.' ~/.jingbong/.env
 ```
 
 All three must return 1 (the `.` after `=` ensures the value is not empty). If any are 0, ask the user to check the file.
@@ -225,12 +225,12 @@ jingbong self-auth-linear
 This will:
 1. Start a temporary OAuth callback server
 2. Open the browser to Linear's authorization page
-3. After the user clicks **Authorize**, save tokens to `~/.cyrus/config.json`
+3. After the user clicks **Authorize**, save tokens to `~/.jingbong/config.json`
 
 Verify authorization succeeded:
 
 ```bash
-cat ~/.cyrus/config.json | grep -c '"workspaces"'
+cat ~/.jingbong/config.json | grep -c '"workspaces"'
 ```
 
 If the count is 0, authorization failed. Ask the user to check their credentials and try again.
@@ -238,5 +238,5 @@ If the count is 0, authorization failed. Ask the user to check their credentials
 ## Completion
 
 > ✓ Linear OAuth application created
-> ✓ Credentials saved to `~/.cyrus/.env`
+> ✓ Credentials saved to `~/.jingbong/.env`
 > ✓ Workspace authorized via `jingbong self-auth-linear`

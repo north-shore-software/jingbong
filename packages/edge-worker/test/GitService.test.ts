@@ -68,24 +68,27 @@ describe("GitService", () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		delete process.env.CYRUS_WORKTREES_DIR;
+		delete process.env.JINGBONG_WORKTREES_DIR;
 		delete process.env.SECRET_TOKEN;
 		vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 		vi.spyOn(process.stderr, "write").mockImplementation(() => true);
 		mockSuccessfulSpawn();
-		gitService = new GitService({ cyrusHome: "/home/user/.cyrus" }, mockLogger);
+		gitService = new GitService(
+			{ jingbongHome: "/home/user/.jingbong" },
+			mockLogger,
+		);
 	});
 
 	afterEach(() => {
-		delete process.env.CYRUS_WORKTREES_DIR;
+		delete process.env.JINGBONG_WORKTREES_DIR;
 		delete process.env.SECRET_TOKEN;
 		vi.restoreAllMocks();
 	});
 
 	describe("constructor", () => {
-		it("defaults to cyrusHome/worktrees when workspaceBaseDir is omitted", async () => {
+		it("defaults to jingbongHome/worktrees when workspaceBaseDir is omitted", async () => {
 			const fallbackGitService = new GitService(
-				{ cyrusHome: "/tmp/custom-cyrus-home" },
+				{ jingbongHome: "/tmp/custom-cyrus-home" },
 				mockLogger,
 			);
 
@@ -100,10 +103,10 @@ describe("GitService", () => {
 			);
 		});
 
-		it("prefers CYRUS_WORKTREES_DIR over cyrusHome defaults", async () => {
-			process.env.CYRUS_WORKTREES_DIR = "/tmp/env-worktrees";
+		it("prefers JINGBONG_WORKTREES_DIR over jingbongHome defaults", async () => {
+			process.env.JINGBONG_WORKTREES_DIR = "/tmp/env-worktrees";
 			const fallbackGitService = new GitService(
-				{ cyrusHome: "/tmp/custom-cyrus-home" },
+				{ jingbongHome: "/tmp/custom-cyrus-home" },
 				mockLogger,
 			);
 
@@ -118,13 +121,13 @@ describe("GitService", () => {
 			);
 		});
 
-		it("dynamically reflects CYRUS_WORKTREES_DIR changes at runtime", async () => {
+		it("dynamically reflects JINGBONG_WORKTREES_DIR changes at runtime", async () => {
 			const dynamicGitService = new GitService(
-				{ cyrusHome: "/tmp/cyrus" },
+				{ jingbongHome: "/tmp/cyrus" },
 				mockLogger,
 			);
 
-			// First call uses default cyrusHome (no env var set)
+			// First call uses default jingbongHome (no env var set)
 			mockExistsSync.mockReturnValue(true);
 			mockReaddirSync.mockReturnValue([]);
 			await dynamicGitService.deleteWorktree("ISSUE-1");
@@ -135,7 +138,7 @@ describe("GitService", () => {
 			mockLogger.info.mockClear();
 
 			// Update env var at runtime — same GitService instance picks it up
-			process.env.CYRUS_WORKTREES_DIR = "/new/runtime/path";
+			process.env.JINGBONG_WORKTREES_DIR = "/new/runtime/path";
 			await dynamicGitService.deleteWorktree("ISSUE-2");
 			expect(mockLogger.info).toHaveBeenCalledWith(
 				expect.stringContaining("/new/runtime/path/ISSUE-2"),
@@ -151,7 +154,7 @@ describe("GitService", () => {
 					"HEAD abc123def456",
 					"branch refs/heads/main",
 					"",
-					"worktree /home/user/.cyrus/worktrees/ENG-97",
+					"worktree /home/user/.jingbong/worktrees/ENG-97",
 					"HEAD 789abc012def",
 					"branch refs/heads/cyrustester/eng-97-fix-shader",
 					"",
@@ -163,7 +166,7 @@ describe("GitService", () => {
 				"/home/user/repo",
 			);
 
-			expect(result).toBe("/home/user/.cyrus/worktrees/ENG-97");
+			expect(result).toBe("/home/user/.jingbong/worktrees/ENG-97");
 		});
 
 		it("returns null when the branch is not found", () => {
@@ -202,7 +205,7 @@ describe("GitService", () => {
 					"HEAD abc123def456",
 					"bare",
 					"",
-					"worktree /home/user/.cyrus/worktrees/ENG-97",
+					"worktree /home/user/.jingbong/worktrees/ENG-97",
 					"HEAD 789abc012def",
 					"branch refs/heads/my-feature",
 					"",
@@ -214,7 +217,7 @@ describe("GitService", () => {
 				"/home/user/repo",
 			);
 
-			expect(result).toBe("/home/user/.cyrus/worktrees/ENG-97");
+			expect(result).toBe("/home/user/.jingbong/worktrees/ENG-97");
 		});
 
 		it("returns null when git command fails", () => {
@@ -359,7 +362,7 @@ describe("GitService", () => {
 		id: "repo-1",
 		name: "test-repo",
 		repositoryPath: "/home/user/repo",
-		workspaceBaseDir: "/home/user/.cyrus/worktrees",
+		workspaceBaseDir: "/home/user/.jingbong/worktrees",
 		baseBranch: "main",
 		...overrides,
 	});
@@ -379,9 +382,9 @@ describe("GitService", () => {
 		it("removes single-repo worktree and deletes directory", async () => {
 			mockExistsSync.mockImplementation((path: any) => {
 				const p = String(path);
-				if (p === "/home/user/.cyrus/worktrees/DEF-123") return true;
+				if (p === "/home/user/.jingbong/worktrees/DEF-123") return true;
 				// .git file exists (it's a worktree)
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/.git") return true;
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/.git") return true;
 				// main repo exists
 				if (p === "/home/user/repos/my-repo") return true;
 				return false;
@@ -389,7 +392,7 @@ describe("GitService", () => {
 
 			mockStatSync.mockImplementation((path: any) => {
 				const p = String(path);
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/.git") {
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/.git") {
 					return { isFile: () => true } as any;
 				}
 				return { isFile: () => false } as any;
@@ -397,7 +400,7 @@ describe("GitService", () => {
 
 			mockReadFileSync.mockImplementation((path: any) => {
 				const p = String(path);
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/.git") {
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/.git") {
 					return "gitdir: /home/user/repos/my-repo/.git/worktrees/DEF-123";
 				}
 				return "";
@@ -409,7 +412,7 @@ describe("GitService", () => {
 
 			// Should run git worktree remove with cwd set to the main repo
 			expect(mockExecSync).toHaveBeenCalledWith(
-				'git worktree remove --force "/home/user/.cyrus/worktrees/DEF-123"',
+				'git worktree remove --force "/home/user/.jingbong/worktrees/DEF-123"',
 				expect.objectContaining({
 					stdio: "pipe",
 					cwd: "/home/user/repos/my-repo",
@@ -418,7 +421,7 @@ describe("GitService", () => {
 
 			// Should delete the directory
 			expect(mockRmSync).toHaveBeenCalledWith(
-				"/home/user/.cyrus/worktrees/DEF-123",
+				"/home/user/.jingbong/worktrees/DEF-123",
 				{ recursive: true, force: true },
 			);
 		});
@@ -426,13 +429,13 @@ describe("GitService", () => {
 		it("removes multi-repo worktrees and deletes directory", async () => {
 			mockExistsSync.mockImplementation((path: any) => {
 				const p = String(path);
-				if (p === "/home/user/.cyrus/worktrees/DEF-123") return true;
+				if (p === "/home/user/.jingbong/worktrees/DEF-123") return true;
 				// The root is NOT a worktree
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/.git") return false;
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/.git") return false;
 				// Subdirectory worktrees have .git files
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/repo-a/.git")
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/repo-a/.git")
 					return true;
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/repo-b/.git")
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/repo-b/.git")
 					return true;
 				// main repos exist
 				if (p === "/home/user/repos/repo-a") return true;
@@ -443,8 +446,8 @@ describe("GitService", () => {
 			mockStatSync.mockImplementation((path: any) => {
 				const p = String(path);
 				if (
-					p === "/home/user/.cyrus/worktrees/DEF-123/repo-a/.git" ||
-					p === "/home/user/.cyrus/worktrees/DEF-123/repo-b/.git"
+					p === "/home/user/.jingbong/worktrees/DEF-123/repo-a/.git" ||
+					p === "/home/user/.jingbong/worktrees/DEF-123/repo-b/.git"
 				) {
 					return { isFile: () => true } as any;
 				}
@@ -453,10 +456,10 @@ describe("GitService", () => {
 
 			mockReadFileSync.mockImplementation((path: any) => {
 				const p = String(path);
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/repo-a/.git") {
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/repo-a/.git") {
 					return "gitdir: /home/user/repos/repo-a/.git/worktrees/DEF-123";
 				}
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/repo-b/.git") {
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/repo-b/.git") {
 					return "gitdir: /home/user/repos/repo-b/.git/worktrees/DEF-123";
 				}
 				return "";
@@ -473,14 +476,14 @@ describe("GitService", () => {
 
 			// Should run git worktree remove for both subdirectories with correct cwd
 			expect(mockExecSync).toHaveBeenCalledWith(
-				'git worktree remove --force "/home/user/.cyrus/worktrees/DEF-123/repo-a"',
+				'git worktree remove --force "/home/user/.jingbong/worktrees/DEF-123/repo-a"',
 				expect.objectContaining({
 					stdio: "pipe",
 					cwd: "/home/user/repos/repo-a",
 				}),
 			);
 			expect(mockExecSync).toHaveBeenCalledWith(
-				'git worktree remove --force "/home/user/.cyrus/worktrees/DEF-123/repo-b"',
+				'git worktree remove --force "/home/user/.jingbong/worktrees/DEF-123/repo-b"',
 				expect.objectContaining({
 					stdio: "pipe",
 					cwd: "/home/user/repos/repo-b",
@@ -489,7 +492,7 @@ describe("GitService", () => {
 
 			// Should delete the directory
 			expect(mockRmSync).toHaveBeenCalledWith(
-				"/home/user/.cyrus/worktrees/DEF-123",
+				"/home/user/.jingbong/worktrees/DEF-123",
 				{ recursive: true, force: true },
 			);
 		});
@@ -497,15 +500,15 @@ describe("GitService", () => {
 		it("handles git worktree remove failure gracefully", async () => {
 			mockExistsSync.mockImplementation((path: any) => {
 				const p = String(path);
-				if (p === "/home/user/.cyrus/worktrees/DEF-123") return true;
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/.git") return true;
+				if (p === "/home/user/.jingbong/worktrees/DEF-123") return true;
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/.git") return true;
 				if (p === "/home/user/repos/my-repo") return true;
 				return false;
 			});
 
 			mockStatSync.mockImplementation((path: any) => {
 				const p = String(path);
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/.git") {
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/.git") {
 					return { isFile: () => true } as any;
 				}
 				return { isFile: () => false } as any;
@@ -513,7 +516,7 @@ describe("GitService", () => {
 
 			mockReadFileSync.mockImplementation((path: any) => {
 				const p = String(path);
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/.git") {
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/.git") {
 					return "gitdir: /home/user/repos/my-repo/.git/worktrees/DEF-123";
 				}
 				return "";
@@ -527,7 +530,7 @@ describe("GitService", () => {
 
 			// Should still attempt to delete the directory despite git failure
 			expect(mockRmSync).toHaveBeenCalledWith(
-				"/home/user/.cyrus/worktrees/DEF-123",
+				"/home/user/.jingbong/worktrees/DEF-123",
 				{ recursive: true, force: true },
 			);
 			expect(mockLogger.warn).toHaveBeenCalledWith(
@@ -538,7 +541,7 @@ describe("GitService", () => {
 		it("handles non-worktree directories (no .git file)", async () => {
 			mockExistsSync.mockImplementation((path: any) => {
 				const p = String(path);
-				if (p === "/home/user/.cyrus/worktrees/DEF-123") return true;
+				if (p === "/home/user/.jingbong/worktrees/DEF-123") return true;
 				// No .git file anywhere
 				return false;
 			});
@@ -552,7 +555,7 @@ describe("GitService", () => {
 
 			// Should still delete the directory
 			expect(mockRmSync).toHaveBeenCalledWith(
-				"/home/user/.cyrus/worktrees/DEF-123",
+				"/home/user/.jingbong/worktrees/DEF-123",
 				{ recursive: true, force: true },
 			);
 		});
@@ -563,51 +566,53 @@ describe("GitService", () => {
 			id,
 			name,
 			repositoryPath: repoPath,
-			workspaceBaseDir: "/home/user/.cyrus/worktrees",
+			workspaceBaseDir: "/home/user/.jingbong/worktrees",
 		});
 
 		const setupSingleRepoFs = () => {
 			mockExistsSync.mockImplementation((path: any) => {
 				const p = String(path);
-				if (p === "/home/user/.cyrus/worktrees/DEF-123") return true;
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/.git") return true;
+				if (p === "/home/user/.jingbong/worktrees/DEF-123") return true;
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/.git") return true;
 				if (p === "/home/user/repos/repo-a") return true;
 				return false;
 			});
 			mockStatSync.mockImplementation((path: any) => {
 				const p = String(path);
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/.git") {
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/.git") {
 					return { isFile: () => true } as any;
 				}
 				return { isFile: () => false } as any;
 			});
 			mockReadFileSync.mockImplementation((path: any) => {
 				const p = String(path);
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/.git") {
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/.git") {
 					return "gitdir: /home/user/repos/repo-a/.git/worktrees/DEF-123";
 				}
 				return "";
 			});
 		};
 
-		it("runs cyrus-teardown.sh before worktree removal when present", async () => {
+		it("runs jingbong-teardown.sh before worktree removal when present", async () => {
 			setupSingleRepoFs();
 			// Add the teardown script to filesystem mock
 			mockExistsSync.mockImplementation((path: any) => {
 				const p = String(path);
-				if (p === "/home/user/.cyrus/worktrees/DEF-123") return true;
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/.git") return true;
+				if (p === "/home/user/.jingbong/worktrees/DEF-123") return true;
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/.git") return true;
 				if (p === "/home/user/repos/repo-a") return true;
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/cyrus-teardown.sh")
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/jingbong-teardown.sh")
 					return true;
 				return false;
 			});
 			mockStatSync.mockImplementation((path: any) => {
 				const p = String(path);
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/.git") {
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/.git") {
 					return { isFile: () => true } as any;
 				}
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/cyrus-teardown.sh") {
+				if (
+					p === "/home/user/.jingbong/worktrees/DEF-123/jingbong-teardown.sh"
+				) {
 					return { mode: 0o755, isFile: () => false } as any;
 				}
 				return { isFile: () => false } as any;
@@ -621,9 +626,9 @@ describe("GitService", () => {
 
 			// Should run teardown with cwd set to workspace root (single-repo)
 			expect(mockExecSync).toHaveBeenCalledWith(
-				'bash "/home/user/.cyrus/worktrees/DEF-123/cyrus-teardown.sh"',
+				'bash "/home/user/.jingbong/worktrees/DEF-123/jingbong-teardown.sh"',
 				expect.objectContaining({
-					cwd: "/home/user/.cyrus/worktrees/DEF-123",
+					cwd: "/home/user/.jingbong/worktrees/DEF-123",
 					stdio: "inherit",
 					env: expect.objectContaining({
 						LINEAR_ISSUE_IDENTIFIER: "DEF-123",
@@ -635,7 +640,7 @@ describe("GitService", () => {
 			const teardownOrder = mockExecSync.mock.invocationCallOrder.find(
 				(_, index) =>
 					String(mockExecSync.mock.calls[index]?.[0]).includes(
-						"cyrus-teardown.sh",
+						"jingbong-teardown.sh",
 					),
 			);
 			const removeOrder = mockExecSync.mock.invocationCallOrder.find(
@@ -651,7 +656,7 @@ describe("GitService", () => {
 			expect(mockRmSync).toHaveBeenCalled();
 		});
 
-		it("does not run teardown when cyrus-teardown.sh is absent, still deletes worktree", async () => {
+		it("does not run teardown when jingbong-teardown.sh is absent, still deletes worktree", async () => {
 			setupSingleRepoFs();
 			mockExecSync.mockReturnValue(Buffer.from(""));
 
@@ -660,33 +665,35 @@ describe("GitService", () => {
 			});
 
 			const calls = mockExecSync.mock.calls.map((c) => String(c[0]));
-			expect(calls.some((c) => c.includes("cyrus-teardown"))).toBe(false);
+			expect(calls.some((c) => c.includes("jingbong-teardown"))).toBe(false);
 			expect(mockRmSync).toHaveBeenCalled();
 		});
 
 		it("continues with worktree deletion when teardown fails", async () => {
 			mockExistsSync.mockImplementation((path: any) => {
 				const p = String(path);
-				if (p === "/home/user/.cyrus/worktrees/DEF-123") return true;
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/.git") return true;
+				if (p === "/home/user/.jingbong/worktrees/DEF-123") return true;
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/.git") return true;
 				if (p === "/home/user/repos/repo-a") return true;
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/cyrus-teardown.sh")
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/jingbong-teardown.sh")
 					return true;
 				return false;
 			});
 			mockStatSync.mockImplementation((path: any) => {
 				const p = String(path);
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/.git") {
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/.git") {
 					return { isFile: () => true } as any;
 				}
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/cyrus-teardown.sh") {
+				if (
+					p === "/home/user/.jingbong/worktrees/DEF-123/jingbong-teardown.sh"
+				) {
 					return { mode: 0o755, isFile: () => false } as any;
 				}
 				return { isFile: () => false } as any;
 			});
 			mockReadFileSync.mockImplementation((path: any) => {
 				const p = String(path);
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/.git") {
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/.git") {
 					return "gitdir: /home/user/repos/repo-a/.git/worktrees/DEF-123";
 				}
 				return "";
@@ -694,7 +701,7 @@ describe("GitService", () => {
 
 			mockExecSync.mockImplementation((cmd: any) => {
 				const cmdStr = String(cmd);
-				if (cmdStr.includes("cyrus-teardown.sh")) {
+				if (cmdStr.includes("jingbong-teardown.sh")) {
 					throw new Error("script blew up");
 				}
 				return Buffer.from("");
@@ -713,26 +720,28 @@ describe("GitService", () => {
 		it("warns and skips when teardown script is not executable", async () => {
 			mockExistsSync.mockImplementation((path: any) => {
 				const p = String(path);
-				if (p === "/home/user/.cyrus/worktrees/DEF-123") return true;
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/.git") return true;
+				if (p === "/home/user/.jingbong/worktrees/DEF-123") return true;
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/.git") return true;
 				if (p === "/home/user/repos/repo-a") return true;
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/cyrus-teardown.sh")
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/jingbong-teardown.sh")
 					return true;
 				return false;
 			});
 			mockStatSync.mockImplementation((path: any) => {
 				const p = String(path);
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/.git") {
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/.git") {
 					return { isFile: () => true } as any;
 				}
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/cyrus-teardown.sh") {
+				if (
+					p === "/home/user/.jingbong/worktrees/DEF-123/jingbong-teardown.sh"
+				) {
 					return { mode: 0o644, isFile: () => false } as any;
 				}
 				return { isFile: () => false } as any;
 			});
 			mockReadFileSync.mockImplementation((path: any) => {
 				const p = String(path);
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/.git") {
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/.git") {
 					return "gitdir: /home/user/repos/repo-a/.git/worktrees/DEF-123";
 				}
 				return "";
@@ -744,7 +753,9 @@ describe("GitService", () => {
 			});
 
 			const execCmds = mockExecSync.mock.calls.map((c) => String(c[0]));
-			expect(execCmds.some((c) => c.includes("cyrus-teardown.sh"))).toBe(false);
+			expect(execCmds.some((c) => c.includes("jingbong-teardown.sh"))).toBe(
+				false,
+			);
 			expect(mockLogger.warn).toHaveBeenCalledWith(
 				expect.stringContaining("not executable"),
 			);
@@ -764,20 +775,22 @@ describe("GitService", () => {
 		it("multi-repo: runs both repos' teardowns with correct cwds", async () => {
 			mockExistsSync.mockImplementation((path: any) => {
 				const p = String(path);
-				if (p === "/home/user/.cyrus/worktrees/DEF-123") return true;
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/.git") return false;
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/repo-a/.git")
+				if (p === "/home/user/.jingbong/worktrees/DEF-123") return true;
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/.git") return false;
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/repo-a/.git")
 					return true;
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/repo-b/.git")
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/repo-b/.git")
 					return true;
 				if (p === "/home/user/repos/repo-a") return true;
 				if (p === "/home/user/repos/repo-b") return true;
 				if (
-					p === "/home/user/.cyrus/worktrees/DEF-123/repo-a/cyrus-teardown.sh"
+					p ===
+					"/home/user/.jingbong/worktrees/DEF-123/repo-a/jingbong-teardown.sh"
 				)
 					return true;
 				if (
-					p === "/home/user/.cyrus/worktrees/DEF-123/repo-b/cyrus-teardown.sh"
+					p ===
+					"/home/user/.jingbong/worktrees/DEF-123/repo-b/jingbong-teardown.sh"
 				)
 					return true;
 				return false;
@@ -785,22 +798,22 @@ describe("GitService", () => {
 			mockStatSync.mockImplementation((path: any) => {
 				const p = String(path);
 				if (
-					p === "/home/user/.cyrus/worktrees/DEF-123/repo-a/.git" ||
-					p === "/home/user/.cyrus/worktrees/DEF-123/repo-b/.git"
+					p === "/home/user/.jingbong/worktrees/DEF-123/repo-a/.git" ||
+					p === "/home/user/.jingbong/worktrees/DEF-123/repo-b/.git"
 				) {
 					return { isFile: () => true } as any;
 				}
-				if (p.endsWith("cyrus-teardown.sh")) {
+				if (p.endsWith("jingbong-teardown.sh")) {
 					return { mode: 0o755, isFile: () => false } as any;
 				}
 				return { isFile: () => false } as any;
 			});
 			mockReadFileSync.mockImplementation((path: any) => {
 				const p = String(path);
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/repo-a/.git") {
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/repo-a/.git") {
 					return "gitdir: /home/user/repos/repo-a/.git/worktrees/DEF-123";
 				}
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/repo-b/.git") {
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/repo-b/.git") {
 					return "gitdir: /home/user/repos/repo-b/.git/worktrees/DEF-123";
 				}
 				return "";
@@ -819,15 +832,15 @@ describe("GitService", () => {
 			});
 
 			expect(mockExecSync).toHaveBeenCalledWith(
-				'bash "/home/user/.cyrus/worktrees/DEF-123/repo-a/cyrus-teardown.sh"',
+				'bash "/home/user/.jingbong/worktrees/DEF-123/repo-a/jingbong-teardown.sh"',
 				expect.objectContaining({
-					cwd: "/home/user/.cyrus/worktrees/DEF-123/repo-a",
+					cwd: "/home/user/.jingbong/worktrees/DEF-123/repo-a",
 				}),
 			);
 			expect(mockExecSync).toHaveBeenCalledWith(
-				'bash "/home/user/.cyrus/worktrees/DEF-123/repo-b/cyrus-teardown.sh"',
+				'bash "/home/user/.jingbong/worktrees/DEF-123/repo-b/jingbong-teardown.sh"',
 				expect.objectContaining({
-					cwd: "/home/user/.cyrus/worktrees/DEF-123/repo-b",
+					cwd: "/home/user/.jingbong/worktrees/DEF-123/repo-b",
 				}),
 			);
 		});
@@ -835,17 +848,18 @@ describe("GitService", () => {
 		it("multi-repo: only one repo has a teardown, the other is silently skipped", async () => {
 			mockExistsSync.mockImplementation((path: any) => {
 				const p = String(path);
-				if (p === "/home/user/.cyrus/worktrees/DEF-123") return true;
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/.git") return false;
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/repo-a/.git")
+				if (p === "/home/user/.jingbong/worktrees/DEF-123") return true;
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/.git") return false;
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/repo-a/.git")
 					return true;
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/repo-b/.git")
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/repo-b/.git")
 					return true;
 				if (p === "/home/user/repos/repo-a") return true;
 				if (p === "/home/user/repos/repo-b") return true;
 				// Only repo-a has a teardown script
 				if (
-					p === "/home/user/.cyrus/worktrees/DEF-123/repo-a/cyrus-teardown.sh"
+					p ===
+					"/home/user/.jingbong/worktrees/DEF-123/repo-a/jingbong-teardown.sh"
 				)
 					return true;
 				return false;
@@ -853,13 +867,14 @@ describe("GitService", () => {
 			mockStatSync.mockImplementation((path: any) => {
 				const p = String(path);
 				if (
-					p === "/home/user/.cyrus/worktrees/DEF-123/repo-a/.git" ||
-					p === "/home/user/.cyrus/worktrees/DEF-123/repo-b/.git"
+					p === "/home/user/.jingbong/worktrees/DEF-123/repo-a/.git" ||
+					p === "/home/user/.jingbong/worktrees/DEF-123/repo-b/.git"
 				) {
 					return { isFile: () => true } as any;
 				}
 				if (
-					p === "/home/user/.cyrus/worktrees/DEF-123/repo-a/cyrus-teardown.sh"
+					p ===
+					"/home/user/.jingbong/worktrees/DEF-123/repo-a/jingbong-teardown.sh"
 				) {
 					return { mode: 0o755, isFile: () => false } as any;
 				}
@@ -867,10 +882,10 @@ describe("GitService", () => {
 			});
 			mockReadFileSync.mockImplementation((path: any) => {
 				const p = String(path);
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/repo-a/.git") {
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/repo-a/.git") {
 					return "gitdir: /home/user/repos/repo-a/.git/worktrees/DEF-123";
 				}
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/repo-b/.git") {
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/repo-b/.git") {
 					return "gitdir: /home/user/repos/repo-b/.git/worktrees/DEF-123";
 				}
 				return "";
@@ -890,30 +905,32 @@ describe("GitService", () => {
 
 			const teardownCalls = mockExecSync.mock.calls
 				.map(([command]) => String(command))
-				.filter((c) => c.includes("cyrus-teardown.sh"));
+				.filter((c) => c.includes("jingbong-teardown.sh"));
 			expect(teardownCalls).toHaveLength(1);
 			expect(teardownCalls[0]).toContain(
-				"/home/user/.cyrus/worktrees/DEF-123/repo-a/",
+				"/home/user/.jingbong/worktrees/DEF-123/repo-a/",
 			);
 		});
 
 		it("multi-repo: one teardown failing does not skip the other or block rmSync", async () => {
 			mockExistsSync.mockImplementation((path: any) => {
 				const p = String(path);
-				if (p === "/home/user/.cyrus/worktrees/DEF-123") return true;
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/.git") return false;
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/repo-a/.git")
+				if (p === "/home/user/.jingbong/worktrees/DEF-123") return true;
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/.git") return false;
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/repo-a/.git")
 					return true;
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/repo-b/.git")
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/repo-b/.git")
 					return true;
 				if (p === "/home/user/repos/repo-a") return true;
 				if (p === "/home/user/repos/repo-b") return true;
 				if (
-					p === "/home/user/.cyrus/worktrees/DEF-123/repo-a/cyrus-teardown.sh"
+					p ===
+					"/home/user/.jingbong/worktrees/DEF-123/repo-a/jingbong-teardown.sh"
 				)
 					return true;
 				if (
-					p === "/home/user/.cyrus/worktrees/DEF-123/repo-b/cyrus-teardown.sh"
+					p ===
+					"/home/user/.jingbong/worktrees/DEF-123/repo-b/jingbong-teardown.sh"
 				)
 					return true;
 				return false;
@@ -921,22 +938,22 @@ describe("GitService", () => {
 			mockStatSync.mockImplementation((path: any) => {
 				const p = String(path);
 				if (
-					p === "/home/user/.cyrus/worktrees/DEF-123/repo-a/.git" ||
-					p === "/home/user/.cyrus/worktrees/DEF-123/repo-b/.git"
+					p === "/home/user/.jingbong/worktrees/DEF-123/repo-a/.git" ||
+					p === "/home/user/.jingbong/worktrees/DEF-123/repo-b/.git"
 				) {
 					return { isFile: () => true } as any;
 				}
-				if (p.endsWith("cyrus-teardown.sh")) {
+				if (p.endsWith("jingbong-teardown.sh")) {
 					return { mode: 0o755, isFile: () => false } as any;
 				}
 				return { isFile: () => false } as any;
 			});
 			mockReadFileSync.mockImplementation((path: any) => {
 				const p = String(path);
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/repo-a/.git") {
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/repo-a/.git") {
 					return "gitdir: /home/user/repos/repo-a/.git/worktrees/DEF-123";
 				}
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/repo-b/.git") {
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/repo-b/.git") {
 					return "gitdir: /home/user/repos/repo-b/.git/worktrees/DEF-123";
 				}
 				return "";
@@ -948,7 +965,7 @@ describe("GitService", () => {
 
 			mockExecSync.mockImplementation((cmd: any) => {
 				const cmdStr = String(cmd);
-				if (cmdStr.includes("repo-a/cyrus-teardown.sh")) {
+				if (cmdStr.includes("repo-a/jingbong-teardown.sh")) {
 					throw new Error("script blew up");
 				}
 				return Buffer.from("");
@@ -963,14 +980,14 @@ describe("GitService", () => {
 
 			// repo-b's teardown was still attempted
 			expect(mockExecSync).toHaveBeenCalledWith(
-				'bash "/home/user/.cyrus/worktrees/DEF-123/repo-b/cyrus-teardown.sh"',
+				'bash "/home/user/.jingbong/worktrees/DEF-123/repo-b/jingbong-teardown.sh"',
 				expect.objectContaining({
-					cwd: "/home/user/.cyrus/worktrees/DEF-123/repo-b",
+					cwd: "/home/user/.jingbong/worktrees/DEF-123/repo-b",
 				}),
 			);
 			// rmSync still ran
 			expect(mockRmSync).toHaveBeenCalledWith(
-				"/home/user/.cyrus/worktrees/DEF-123",
+				"/home/user/.jingbong/worktrees/DEF-123",
 				{ recursive: true, force: true },
 			);
 		});
@@ -980,10 +997,10 @@ describe("GitService", () => {
 			// Add a teardown that WOULD run if discovered — none should be picked up
 			mockExistsSync.mockImplementation((path: any) => {
 				const p = String(path);
-				if (p === "/home/user/.cyrus/worktrees/DEF-123") return true;
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/.git") return true;
+				if (p === "/home/user/.jingbong/worktrees/DEF-123") return true;
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/.git") return true;
 				if (p === "/home/user/repos/repo-a") return true;
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/cyrus-teardown.sh")
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/jingbong-teardown.sh")
 					return true;
 				return false;
 			});
@@ -993,40 +1010,42 @@ describe("GitService", () => {
 
 			const teardownCalls = mockExecSync.mock.calls
 				.map((c) => String(c[0]))
-				.filter((c) => c.includes("cyrus-teardown"));
+				.filter((c) => c.includes("jingbong-teardown"));
 			expect(teardownCalls).toHaveLength(0);
 		});
 
 		it("logs timeout message with '2 minutes' when teardown is SIGTERM'd", async () => {
 			mockExistsSync.mockImplementation((path: any) => {
 				const p = String(path);
-				if (p === "/home/user/.cyrus/worktrees/DEF-123") return true;
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/.git") return true;
+				if (p === "/home/user/.jingbong/worktrees/DEF-123") return true;
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/.git") return true;
 				if (p === "/home/user/repos/repo-a") return true;
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/cyrus-teardown.sh")
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/jingbong-teardown.sh")
 					return true;
 				return false;
 			});
 			mockStatSync.mockImplementation((path: any) => {
 				const p = String(path);
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/.git") {
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/.git") {
 					return { isFile: () => true } as any;
 				}
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/cyrus-teardown.sh") {
+				if (
+					p === "/home/user/.jingbong/worktrees/DEF-123/jingbong-teardown.sh"
+				) {
 					return { mode: 0o755, isFile: () => false } as any;
 				}
 				return { isFile: () => false } as any;
 			});
 			mockReadFileSync.mockImplementation((path: any) => {
 				const p = String(path);
-				if (p === "/home/user/.cyrus/worktrees/DEF-123/.git") {
+				if (p === "/home/user/.jingbong/worktrees/DEF-123/.git") {
 					return "gitdir: /home/user/repos/repo-a/.git/worktrees/DEF-123";
 				}
 				return "";
 			});
 			mockExecSync.mockImplementation((cmd: any) => {
 				const cmdStr = String(cmd);
-				if (cmdStr.includes("cyrus-teardown.sh")) {
+				if (cmdStr.includes("jingbong-teardown.sh")) {
 					const error = new Error("Script execution timed out") as Error & {
 						signal?: string;
 					};

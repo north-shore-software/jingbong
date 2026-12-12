@@ -2,8 +2,8 @@ import type {
 	SDKAssistantMessage,
 	SDKResultMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import { ClaudeMessageFormatter } from "cyrus-claude-runner";
-import type { AgentPendingWork } from "cyrus-core";
+import { ClaudeMessageFormatter } from "jingbong-claude-runner";
+import type { AgentPendingWork } from "jingbong-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentSessionManager } from "../src/AgentSessionManager";
 import {

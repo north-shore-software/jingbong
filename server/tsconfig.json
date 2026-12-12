@@ -5,10 +5,10 @@
 		"module": "NodeNext",
 		"moduleResolution": "NodeNext",
 		"paths": {
-			"cyrus-core": ["../packages/core/src"],
-			"cyrus-claude-runner": ["../packages/claude-runner/src"],
-			"cyrus-simple-agent-runner": ["../packages/simple-agent-runner/src"],
-			"cyrus-edge-worker": [
+			"jingbong-core": ["../packages/core/src"],
+			"jingbong-claude-runner": ["../packages/claude-runner/src"],
+			"jingbong-simple-agent-runner": ["../packages/simple-agent-runner/src"],
+			"jingbong-edge-worker": [
 				"../packages/edge-worker/dist/edge-worker/src/index.d.ts"
 			]
 		},

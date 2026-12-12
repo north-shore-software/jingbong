@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { OpenCodeRunner } from "cyrus-opencode-runner";
+import { OpenCodeRunner } from "jingbong-opencode-runner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentSessionManager } from "../src/AgentSessionManager";
 import type { IActivitySink } from "../src/sinks/IActivitySink";
@@ -71,7 +71,7 @@ describe("AgentSessionManager - OpenCode activity mapping", () => {
 		const runner = new OpenCodeRunner({
 			openCodePath: writeFakeOpenCode(dir),
 			workingDirectory: dir,
-			cyrusHome: dir,
+			jingbongHome: dir,
 			opencodeGlobalConfig: {
 				model: "anthropic/claude-sonnet-4.5",
 			},
@@ -124,7 +124,7 @@ describe("AgentSessionManager - OpenCode activity mapping", () => {
 					"- [x] Explore cyrus-hosted /settings/tools page and current platform selector",
 				) &&
 				call[1]?.body.includes(
-					"- [ ] Add toolsets to cyrus-core EdgeConfig schema + regenerate JSON schemas (in progress)",
+					"- [ ] Add toolsets to jingbong-core EdgeConfig schema + regenerate JSON schemas (in progress)",
 				) &&
 				call[1]?.body.includes(
 					"- [ ] Wire toolsets through cyrus ConfigManager and ToolPermissionResolver (pending)",
@@ -181,7 +181,7 @@ describe("AgentSessionManager - OpenCode activity mapping", () => {
 		const runner = new OpenCodeRunner({
 			openCodePath: writeFakeOpenCode(dir),
 			workingDirectory: dir,
-			cyrusHome: dir,
+			jingbongHome: dir,
 			model: "openai/gpt-5.5",
 		});
 		manager.addAgentRunner(sessionId, runner);

@@ -34,7 +34,7 @@ export {
 } from "./sandbox-requirements.js";
 export {
 	buildBaseSessionEnv,
-	CYRUS_SESSION_ENV,
+	JINGBONG_SESSION_ENV,
 	normalizeMcpHttpTransport,
 } from "./session-env.js";
 export type {

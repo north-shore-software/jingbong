@@ -1,5 +1,5 @@
-import type { SDKMessage } from "cyrus-claude-runner";
-import type { CyrusAgentSession, Issue, Workspace } from "cyrus-core";
+import type { SDKMessage } from "jingbong-claude-runner";
+import type { CyrusAgentSession, Issue, Workspace } from "jingbong-core";
 
 /**
  * Events emitted by EdgeWorker

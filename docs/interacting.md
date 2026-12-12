@@ -22,7 +22,7 @@ comments, issue assignments, or PR reviews.
   question thread posted by `cp`, or an interactive question where a session is
   waiting for your answer — just reply without `@jingbong`.
 
-If your host overrides `CYRUS_COMMENT_HANDLE`, use that handle instead of
+If your host overrides `JINGBONG_COMMENT_HANDLE`, use that handle instead of
 `@jingbong`.
 
 ## What happens when you mention it

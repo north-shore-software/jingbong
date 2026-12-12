@@ -21,7 +21,7 @@ const HIDDEN_HOME_FILES = [
 
 /**
  * bubblewrap arguments that run OpenCode with the host filesystem, except:
- * - `cyrusHome` is an empty tmpfs apart from `readWritePaths`, so the agent
+ * - `jingbongHome` is an empty tmpfs apart from `readWritePaths`, so the agent
  *   can't read Cyrus's config, tokens or other issues' workspaces;
  * - credential directories and files in `home` are hidden;
  * - a private /proc keeps other processes' environments (Cyrus's secrets) out
@@ -30,7 +30,7 @@ const HIDDEN_HOME_FILES = [
  */
 export function buildSandboxArgs(
 	sandbox: OpenCodeSandboxConfig,
-	cyrusHome: string,
+	jingbongHome: string,
 	home: string,
 ): string[] {
 	const args = [
@@ -42,7 +42,7 @@ export function buildSandboxArgs(
 		"/proc",
 		"--die-with-parent",
 		"--tmpfs",
-		cyrusHome,
+		jingbongHome,
 	];
 	for (const dir of sandbox.readWritePaths) {
 		if (!dir) continue;

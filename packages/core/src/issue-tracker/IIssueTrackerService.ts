@@ -798,7 +798,7 @@ export interface IIssueTrackerService {
 	 * const transport = issueTracker.createEventTransport({
 	 *   fastifyServer: server.getFastifyInstance(),
 	 *   verificationMode: 'proxy',
-	 *   secret: process.env.CYRUS_API_KEY
+	 *   secret: process.env.JINGBONG_API_KEY
 	 * });
 	 *
 	 * // Register HTTP endpoints

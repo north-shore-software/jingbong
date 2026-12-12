@@ -178,7 +178,7 @@ describe("AppServerCodexBackend", () => {
 			codexPath: "/bin/true",
 			sandbox: {
 				kind: "profile",
-				profileId: "cyrus-sandbox",
+				profileId: "jingbong-sandbox",
 				networkAccess: false,
 				filesystem: {
 					":minimal": "read",
@@ -195,11 +195,11 @@ describe("AppServerCodexBackend", () => {
 			config?: Record<string, unknown>;
 		};
 		// `permissions` and `sandbox` are mutually exclusive — only permissions is set.
-		expect(params.permissions).toBe("cyrus-sandbox");
+		expect(params.permissions).toBe("jingbong-sandbox");
 		expect(params.sandbox).toBeUndefined();
 		expect(params.config?.sandbox_workspace_write).toBeUndefined();
 		expect(params.config?.permissions).toEqual({
-			"cyrus-sandbox": {
+			"jingbong-sandbox": {
 				filesystem: {
 					":minimal": "read",
 					":workspace_roots": "write",

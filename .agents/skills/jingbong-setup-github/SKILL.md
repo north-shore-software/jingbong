@@ -3,7 +3,7 @@ name: jingbong-setup-github
 description: Configure GitHub for Jingbong — gh CLI login and git config for PRs, with optional webhook setup to enable @mention responses in PR comments, automated rebases and merges, and auto-fixing based on CI failures (coming soon).
 ---
 
-**CRITICAL: Never use `Read`, `Edit`, or `Write` tools on `~/.cyrus/.env` or any file inside `~/.cyrus/`. Use only `Bash` commands (`grep`, `printf >>`, etc.) to interact with env files — secrets must never be read into the conversation context.**
+**CRITICAL: Never use `Read`, `Edit`, or `Write` tools on `~/.jingbong/.env` or any file inside `~/.jingbong/`. Use only `Bash` commands (`grep`, `printf >>`, etc.) to interact with env files — secrets must never be read into the conversation context.**
 
 # Setup GitHub
 
@@ -91,10 +91,10 @@ If **No** → skip to Completion.
 ### Step 5: Check Existing Webhook Config
 
 ```bash
-grep -c '^GITHUB_WEBHOOK_SECRET=.' ~/.cyrus/.env 2>/dev/null
-grep -c '^GITHUB_APP_ID=.' ~/.cyrus/.env 2>/dev/null
-grep -c '^GITHUB_APP_INSTALLATION_ID=.' ~/.cyrus/.env 2>/dev/null
-test -f ~/.cyrus/github-app.pem && echo "PEM exists" || echo "PEM missing"
+grep -c '^GITHUB_WEBHOOK_SECRET=.' ~/.jingbong/.env 2>/dev/null
+grep -c '^GITHUB_APP_ID=.' ~/.jingbong/.env 2>/dev/null
+grep -c '^GITHUB_APP_INSTALLATION_ID=.' ~/.jingbong/.env 2>/dev/null
+test -f ~/.jingbong/github-app.pem && echo "PEM exists" || echo "PEM missing"
 ```
 
 If all four checks pass (1, 1, 1, "PEM exists"), skip to Completion — webhooks are already configured.
@@ -104,10 +104,10 @@ If all four checks pass (1, 1, 1, "PEM exists"), skip to Completion — webhooks
 Read the webhook base URL:
 
 ```bash
-grep '^CYRUS_BASE_URL=' ~/.cyrus/.env | cut -d= -f2-
+grep '^JINGBONG_BASE_URL=' ~/.jingbong/.env | cut -d= -f2-
 ```
 
-If `CYRUS_BASE_URL` is not set, stop and tell the user to run the endpoint setup step first.
+If `JINGBONG_BASE_URL` is not set, stop and tell the user to run the endpoint setup step first.
 
 Use the `AGENT_NAME` value from the orchestrator (set in Step 0 of `/jingbong-setup`). If not available, ask:
 
@@ -141,7 +141,7 @@ Ask:
 
 ### Step 7: Build Manifest JSON
 
-Construct the manifest, substituting `AGENT_NAME`, `HOMEPAGE_URL`, and `CYRUS_BASE_URL`:
+Construct the manifest, substituting `AGENT_NAME`, `HOMEPAGE_URL`, and `JINGBONG_BASE_URL`:
 
 ```json
 {
@@ -149,7 +149,7 @@ Construct the manifest, substituting `AGENT_NAME`, `HOMEPAGE_URL`, and `CYRUS_BA
   "url": "<HOMEPAGE_URL>",
   "redirect_url": "http://localhost:8976",
   "hook_attributes": {
-    "url": "<CYRUS_BASE_URL>/github-webhook",
+    "url": "<JINGBONG_BASE_URL>/github-webhook",
     "active": true
   },
   "public": false,
@@ -255,32 +255,32 @@ rm /tmp/github-app-response.json
 
 ```bash
 # Ensure directory exists (may not if running standalone outside jingbong-setup)
-mkdir -p ~/.cyrus
+mkdir -p ~/.jingbong
 
 # Webhook secret (for signature verification)
-printf 'GITHUB_WEBHOOK_SECRET=%s\n' "$GITHUB_WEBHOOK_SECRET" >> ~/.cyrus/.env
+printf 'GITHUB_WEBHOOK_SECRET=%s\n' "$GITHUB_WEBHOOK_SECRET" >> ~/.jingbong/.env
 
 # App ID (for token minting)
-printf 'GITHUB_APP_ID=%s\n' "$GITHUB_APP_ID" >> ~/.cyrus/.env
+printf 'GITHUB_APP_ID=%s\n' "$GITHUB_APP_ID" >> ~/.jingbong/.env
 
 # Bot username (for mention filtering — see note below about GitHub autocomplete)
-printf 'GITHUB_BOT_USERNAME=%s\n' "$GITHUB_APP_SLUG" >> ~/.cyrus/.env
+printf 'GITHUB_BOT_USERNAME=%s\n' "$GITHUB_APP_SLUG" >> ~/.jingbong/.env
 
 # Private key (multi-line — stored as a separate file)
-printf '%s\n' "$GITHUB_APP_PEM" > ~/.cyrus/github-app.pem
-chmod 600 ~/.cyrus/github-app.pem
+printf '%s\n' "$GITHUB_APP_PEM" > ~/.jingbong/github-app.pem
+chmod 600 ~/.jingbong/github-app.pem
 
 # Ensure self-hosted mode is active (required for signature verification)
-grep -q '^CYRUS_HOST_EXTERNAL=' ~/.cyrus/.env || printf 'CYRUS_HOST_EXTERNAL=true\n' >> ~/.cyrus/.env
+grep -q '^JINGBONG_HOST_EXTERNAL=' ~/.jingbong/.env || printf 'JINGBONG_HOST_EXTERNAL=true\n' >> ~/.jingbong/.env
 ```
 
 Verify all values were written:
 
 ```bash
-grep -c '^GITHUB_WEBHOOK_SECRET=.' ~/.cyrus/.env
-grep -c '^GITHUB_APP_ID=.' ~/.cyrus/.env
-grep -c '^GITHUB_BOT_USERNAME=.' ~/.cyrus/.env
-test -f ~/.cyrus/github-app.pem && echo "PEM exists" || echo "PEM missing"
+grep -c '^GITHUB_WEBHOOK_SECRET=.' ~/.jingbong/.env
+grep -c '^GITHUB_APP_ID=.' ~/.jingbong/.env
+grep -c '^GITHUB_BOT_USERNAME=.' ~/.jingbong/.env
+test -f ~/.jingbong/github-app.pem && echo "PEM exists" || echo "PEM missing"
 ```
 
 All checks must pass (return 1, 1, 1, "PEM exists").
@@ -299,13 +299,13 @@ After installation, capture the installation ID:
 
 ```bash
 # Re-read GITHUB_APP_ID from .env (shell vars don't persist between blocks)
-GITHUB_APP_ID=$(grep '^GITHUB_APP_ID=' ~/.cyrus/.env | cut -d= -f2-)
+GITHUB_APP_ID=$(grep '^GITHUB_APP_ID=' ~/.jingbong/.env | cut -d= -f2-)
 
 # Generate a JWT to authenticate as the app
 GITHUB_APP_JWT=$(node -e "
 const crypto = require('crypto');
 const fs = require('fs');
-const key = fs.readFileSync(process.env.HOME + '/.cyrus/github-app.pem', 'utf8');
+const key = fs.readFileSync(process.env.HOME + '/.jingbong/github-app.pem', 'utf8');
 const now = Math.floor(Date.now()/1000);
 const header = Buffer.from(JSON.stringify({alg:'RS256',typ:'JWT'})).toString('base64url');
 const payload = Buffer.from(JSON.stringify({iat:now-60,exp:now+600,iss:'$GITHUB_APP_ID'})).toString('base64url');
@@ -321,13 +321,13 @@ echo "$INSTALLATIONS" | jq '.[] | {id, account: .account.login}'
 If there are multiple installations, ask the user which one to use. Then write the installation ID:
 
 ```bash
-printf 'GITHUB_APP_INSTALLATION_ID=%s\n' "<INSTALLATION_ID>" >> ~/.cyrus/.env
+printf 'GITHUB_APP_INSTALLATION_ID=%s\n' "<INSTALLATION_ID>" >> ~/.jingbong/.env
 ```
 
 Verify:
 
 ```bash
-grep -c '^GITHUB_APP_INSTALLATION_ID=.' ~/.cyrus/.env
+grep -c '^GITHUB_APP_INSTALLATION_ID=.' ~/.jingbong/.env
 ```
 
 Must return 1.
@@ -340,8 +340,8 @@ Must return 1.
 If webhooks were enabled:
 
 > ✓ GitHub App created: `<GITHUB_APP_SLUG>`
-> ✓ Webhook secret and app credentials saved to `~/.cyrus/.env`
-> ✓ Private key saved to `~/.cyrus/github-app.pem`
+> ✓ Webhook secret and app credentials saved to `~/.jingbong/.env`
+> ✓ Private key saved to `~/.jingbong/github-app.pem`
 > ✓ App installed (installation ID: `<GITHUB_APP_INSTALLATION_ID>`)
 > ✓ Jingbong will respond to `@<GITHUB_BOT_USERNAME>` mentions in PR comments
 

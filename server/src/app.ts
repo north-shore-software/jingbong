@@ -28,9 +28,9 @@ program
 	.description("AI-powered Linear issue automation using Claude")
 	.version(packageJson.version)
 	.option(
-		"--cyrus-home <path>",
+		"--jingbong-home <path>",
 		"Specify custom config directory",
-		resolve(homedir(), ".cyrus"),
+		resolve(homedir(), ".jingbong"),
 	)
 	.option("--env-file <path>", "Path to environment variables file");
 
@@ -41,7 +41,7 @@ program
 	.action(async () => {
 		const opts = program.opts();
 		const app = new Application(
-			opts.cyrusHome,
+			opts.jingbongHome,
 			opts.envFile,
 			packageJson.version,
 		);
@@ -55,7 +55,7 @@ program
 	.action(async () => {
 		const opts = program.opts();
 		const app = new Application(
-			opts.cyrusHome,
+			opts.jingbongHome,
 			opts.envFile,
 			packageJson.version,
 		);
@@ -69,7 +69,7 @@ program
 	.action(async () => {
 		const opts = program.opts();
 		const app = new Application(
-			opts.cyrusHome,
+			opts.jingbongHome,
 			opts.envFile,
 			packageJson.version,
 		);
@@ -98,7 +98,7 @@ program
 		) => {
 			const opts = program.opts();
 			const app = new Application(
-				opts.cyrusHome,
+				opts.jingbongHome,
 				opts.envFile,
 				packageJson.version,
 			);

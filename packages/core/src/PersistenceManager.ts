@@ -94,7 +94,7 @@ export class PersistenceManager {
 
 	constructor(persistencePath?: string, logger?: ILogger) {
 		this.persistencePath =
-			persistencePath || join(homedir(), ".cyrus", "state");
+			persistencePath || join(homedir(), ".jingbong", "state");
 		this.logger = logger ?? createLogger({ component: "PersistenceManager" });
 	}
 

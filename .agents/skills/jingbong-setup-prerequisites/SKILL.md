@@ -3,7 +3,7 @@ name: jingbong-setup-prerequisites
 description: Check and install prerequisites for Jingbong — Node.js, jq, gh CLI, and Jingbong itself.
 ---
 
-**CRITICAL: Never use `Read`, `Edit`, or `Write` tools on `~/.cyrus/.env` or any file inside `~/.cyrus/`. Use only `Bash` commands (`grep`, `printf >>`, etc.) to interact with env files — secrets must never be read into the conversation context.**
+**CRITICAL: Never use `Read`, `Edit`, or `Write` tools on `~/.jingbong/.env` or any file inside `~/.jingbong/`. Use only `Bash` commands (`grep`, `printf >>`, etc.) to interact with env files — secrets must never be read into the conversation context.**
 
 # Setup Prerequisites
 
@@ -93,13 +93,13 @@ Verify installation:
 jingbong --version
 ```
 
-## Step 5: Ensure ~/.cyrus directory exists
+## Step 5: Ensure ~/.jingbong directory exists
 
 ```bash
-mkdir -p ~/.cyrus
+mkdir -p ~/.jingbong
 ```
 
-If `~/.cyrus/.env` already exists, note it and inform the user that existing values will be preserved.
+If `~/.jingbong/.env` already exists, note it and inform the user that existing values will be preserved.
 
 ## Completion
 

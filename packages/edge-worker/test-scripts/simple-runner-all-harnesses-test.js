@@ -13,10 +13,10 @@
 
 import os from "node:os";
 import path from "node:path";
-import { SimpleCodexRunner } from "cyrus-codex-runner";
-import { SimpleGeminiRunner } from "cyrus-gemini-runner";
+import { SimpleCodexRunner } from "jingbong-codex-runner";
+import { SimpleGeminiRunner } from "jingbong-gemini-runner";
 // Import all SimpleRunner implementations
-import { SimpleClaudeRunner } from "cyrus-simple-agent-runner";
+import { SimpleClaudeRunner } from "jingbong-simple-agent-runner";
 
 const VALID_RESPONSES = ["yes", "no", "maybe"];
 const TEST_PROMPT =
@@ -31,7 +31,7 @@ async function testRunner(name, RunnerClass, model) {
 	try {
 		const runner = new RunnerClass({
 			validResponses: VALID_RESPONSES,
-			cyrusHome: path.join(os.homedir(), ".cyrus"),
+			jingbongHome: path.join(os.homedir(), ".jingbong"),
 			workingDirectory: process.cwd(),
 			model,
 			maxTurns: 3,

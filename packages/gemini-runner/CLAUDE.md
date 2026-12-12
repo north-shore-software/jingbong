@@ -1,6 +1,6 @@
 # gemini-runner Package Guide
 
-This package provides a provider-agnostic wrapper around the Gemini CLI that implements the `IAgentRunner` interface from `cyrus-core`.
+This package provides a provider-agnostic wrapper around the Gemini CLI that implements the `IAgentRunner` interface from `jingbong-core`.
 
 ## Overview
 

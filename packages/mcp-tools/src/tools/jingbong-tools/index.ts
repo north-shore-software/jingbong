@@ -105,7 +105,7 @@ export function createCyrusToolsServer(
 	options: CyrusToolsOptions = {},
 ): McpServer {
 	const server = new McpServer({
-		name: "cyrus-tools",
+		name: "jingbong-tools",
 		version: "1.0.0",
 	});
 	registerGetAgentSessionContentsTool(server, linearClient);

@@ -271,7 +271,7 @@ export const SandboxConfigSchema = z.object({
 	 * `enabled`; Claude applies them when `enabled` is true (OS sandbox
 	 * allowRead/allowWrite plus matching Read/Edit/Write tool permissions).
 	 * `~/` is expanded; non-absolute entries are ignored. Merged
-	 * with the `CYRUS_SANDBOX_WRITABLE_PATHS` env var (comma- or
+	 * with the `JINGBONG_SANDBOX_WRITABLE_PATHS` env var (comma- or
 	 * path-delimiter-separated).
 	 */
 	writablePaths: z.array(z.string()).optional(),
@@ -356,7 +356,7 @@ export const RepositoryConfigSchema = z.object({
 });
 
 /**
- * Edge configuration - the serializable configuration stored in ~/.cyrus/config.json
+ * Edge configuration - the serializable configuration stored in ~/.jingbong/config.json
  *
  * This schema defines all settings that can be persisted to disk.
  * It contains global settings that apply across all repositories,

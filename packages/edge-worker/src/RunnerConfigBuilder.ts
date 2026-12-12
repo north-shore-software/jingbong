@@ -8,7 +8,7 @@ import type {
 	SDKMessage,
 	SdkPluginConfig,
 	StopHookInput,
-} from "cyrus-claude-runner";
+} from "jingbong-claude-runner";
 import type {
 	AgentRunnerConfig,
 	CyrusAgentSession,
@@ -17,8 +17,8 @@ import type {
 	OpenCodeConfigOverrides,
 	RepositoryConfig,
 	RunnerType,
-} from "cyrus-core";
-import { buildOpenCodeStateRoot } from "cyrus-opencode-runner";
+} from "jingbong-core";
+import { buildOpenCodeStateRoot } from "jingbong-opencode-runner";
 import { buildIntentToAddHook } from "./hooks/IntentToAddHook.js";
 import { appendGitHubCliMediaAddendum } from "./prompts/githubCliMediaPromptAddendum.js";
 
@@ -82,7 +82,7 @@ export interface IssueRunnerConfigInput {
 	/** Whether Claude should ignore ambient MCP configuration. Defaults to true. */
 	strictMcpConfig?: boolean;
 	linearWorkspaceId?: string;
-	cyrusHome: string;
+	jingbongHome: string;
 	logger: ILogger;
 	onMessage: (message: SDKMessage) => void | Promise<void>;
 	onError: (error: Error) => void;
@@ -112,7 +112,7 @@ export interface IssueRunnerConfigInput {
 	egressCaCertPath?: string;
 	/**
 	 * Operator-whitelisted extra writable paths (absolute), from
-	 * `sandbox.writablePaths` / `CYRUS_SANDBOX_WRITABLE_PATHS`. Always applied
+	 * `sandbox.writablePaths` / `JINGBONG_SANDBOX_WRITABLE_PATHS`. Always applied
 	 * for Codex; applied for Claude when the egress sandbox is enabled.
 	 */
 	sandboxWritablePaths?: string[];
@@ -137,7 +137,7 @@ export interface IssueRunnerConfigInput {
 	/**
 	 * GitHub App installation token matched to the session repository's org
 	 * (from the cyrus-hosted-pushed token store). When set, it's exposed to
-	 * the session ONLY as `CYRUS_GH_TOKEN` — the droplet's gh wrapper maps
+	 * the session ONLY as `JINGBONG_GH_TOKEN` — the droplet's gh wrapper maps
 	 * it to `GH_TOKEN` inside the gh process. We deliberately do NOT set
 	 * `GH_TOKEN` itself: customers set their own `GH_TOKEN` (e.g. for
 	 * private npm registries on GitHub Packages) and clobbering it would
@@ -312,7 +312,7 @@ export class RunnerConfigBuilder {
 			allowedDirectories: input.allowedDirectories,
 			...(additionalDirectories.length > 0 && { additionalDirectories }),
 			workspaceName: input.session.issue?.identifier || input.session.issueId,
-			cyrusHome: input.cyrusHome,
+			jingbongHome: input.jingbongHome,
 			mcpConfigPath,
 			mcpConfig,
 			strictMcpConfig: input.strictMcpConfig ?? true,
@@ -370,7 +370,7 @@ export class RunnerConfigBuilder {
 							const stateRoot =
 								opencodeStateScope && opencodeStateScope !== "inherit"
 									? buildOpenCodeStateRoot({
-											cyrusHome: input.cyrusHome,
+											jingbongHome: input.jingbongHome,
 											workingDirectory: cwd,
 											workspaceName:
 												input.session.issue?.identifier ||
@@ -411,14 +411,14 @@ export class RunnerConfigBuilder {
 		// Expose the org-matched GitHub App installation token to the session
 		// env. Merged on top of any sandbox additionalEnv (CA cert vars) so
 		// both survive. Only set when a token store entry matched the repo's
-		// org — sessions without a match see zero env change. CYRUS_GH_TOKEN
+		// org — sessions without a match see zero env change. JINGBONG_GH_TOKEN
 		// only — never GH_TOKEN, which customers set themselves (e.g. private
 		// npm registries on GitHub Packages); the droplet's gh wrapper maps
-		// CYRUS_GH_TOKEN to GH_TOKEN inside the gh process.
+		// JINGBONG_GH_TOKEN to GH_TOKEN inside the gh process.
 		if (input.githubToken && !isIsolated) {
 			config.additionalEnv = {
 				...config.additionalEnv,
-				CYRUS_GH_TOKEN: input.githubToken,
+				JINGBONG_GH_TOKEN: input.githubToken,
 			};
 		}
 

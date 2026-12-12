@@ -2,7 +2,7 @@ import type {
 	AgentRunnerConfig,
 	AgentSessionInfo,
 	SDKMessage,
-} from "cyrus-core";
+} from "jingbong-core";
 
 export type OpenCodeJsonEvent =
 	| OpenCodeStepStartEvent
@@ -41,7 +41,7 @@ export interface OpenCodeRunnerConfig extends AgentRunnerConfig {
 }
 
 export interface OpenCodeSandboxConfig {
-	/** Paths inside cyrusHome that stay visible and writable. */
+	/** Paths inside jingbongHome that stay visible and writable. */
 	readWritePaths: string[];
 }
 

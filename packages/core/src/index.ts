@@ -233,8 +233,8 @@ export {
 	isUnassignMessage,
 	isUserPromptMessage,
 } from "./messages/index.js";
-// Linear adapters have been moved to cyrus-linear-event-transport package
-// Import them directly from that package instead of from cyrus-core
+// Linear adapters have been moved to jingbong-linear-event-transport package
+// Import them directly from that package instead of from jingbong-core
 export type {
 	SerializableEdgeWorkerState,
 	SerializedCyrusAgentSession,

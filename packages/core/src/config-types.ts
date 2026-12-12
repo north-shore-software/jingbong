@@ -42,7 +42,7 @@ export { TRUSTED_DOMAINS } from "./trusted-domains.js";
  * Resolve path with tilde (~) expansion
  * Expands ~ to the user's home directory and resolves to absolute path
  *
- * @param path - Path that may contain ~ prefix (e.g., "~/.cyrus/repos/myrepo")
+ * @param path - Path that may contain ~ prefix (e.g., "~/.jingbong/repos/myrepo")
  * @returns Absolute path with ~ expanded
  *
  * @example
@@ -99,7 +99,7 @@ export interface EdgeWorkerRuntimeConfig {
 	version?: string;
 
 	/** Cyrus home directory - required at runtime */
-	cyrusHome: string;
+	jingbongHome: string;
 
 	// --- Server/Network Configuration (runtime-specific) ---
 
@@ -171,7 +171,7 @@ export interface EdgeWorkerRuntimeConfig {
  * Configuration for the EdgeWorker supporting multiple repositories.
  *
  * This is the complete runtime configuration that combines:
- * - EdgeConfig: Serializable settings from ~/.cyrus/config.json
+ * - EdgeConfig: Serializable settings from ~/.jingbong/config.json
  * - EdgeWorkerRuntimeConfig: Runtime-only fields (callbacks, handlers, server config)
  *
  * The separation exists because EdgeConfig can be persisted to disk as JSON,
@@ -185,7 +185,7 @@ export interface EdgeWorkerRuntimeConfig {
  * // EdgeWorkerConfig adds runtime handlers
  * const runtimeConfig: EdgeWorkerConfig = {
  *   ...fileConfig,
- *   cyrusHome: '/home/user/.cyrus',
+ *   jingbongHome: '/home/user/.jingbong',
  *   handlers: {
  *     onSessionStart: (issueId, issue, repoId) => console.log('Started'),
  *     onError: (error) => console.error(error),

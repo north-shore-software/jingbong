@@ -3,7 +3,7 @@ name: jingbong-setup-launch
 description: Print a summary of the Jingbong setup and offer to start the agent.
 ---
 
-**CRITICAL: Never use `Read`, `Edit`, or `Write` tools on `~/.cyrus/.env` or any file inside `~/.cyrus/`. Use only `Bash` commands (`grep`, `printf >>`, etc.) to interact with env files — secrets must never be read into the conversation context.**
+**CRITICAL: Never use `Read`, `Edit`, or `Write` tools on `~/.jingbong/.env` or any file inside `~/.jingbong/`. Use only `Bash` commands (`grep`, `printf >>`, etc.) to interact with env files — secrets must never be read into the conversation context.**
 
 # Setup Launch
 
@@ -15,19 +15,19 @@ Read current state:
 
 ```bash
 # Base URL
-grep '^CYRUS_BASE_URL=' ~/.cyrus/.env 2>/dev/null | cut -d= -f2-
+grep '^JINGBONG_BASE_URL=' ~/.jingbong/.env 2>/dev/null | cut -d= -f2-
 
 # Linear
-grep -c '^LINEAR_CLIENT_ID=' ~/.cyrus/.env 2>/dev/null
+grep -c '^LINEAR_CLIENT_ID=' ~/.jingbong/.env 2>/dev/null
 
 # GitHub
 gh auth status 2>&1 | head -1
 
 # Repositories
-cat ~/.cyrus/config.json 2>/dev/null
+cat ~/.jingbong/config.json 2>/dev/null
 
 # Claude auth
-grep -c -E '^(ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN)=' ~/.cyrus/.env 2>/dev/null
+grep -c -E '^(ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN)=' ~/.jingbong/.env 2>/dev/null
 ```
 
 ## Step 2: Print Summary
@@ -85,8 +85,8 @@ The agent should run all of these commands directly:
 
 1. Resolve the actual values for the service file:
    ```bash
-   CYRUS_BIN=$(which jingbong)
-   CYRUS_USER=$(whoami)
+   JINGBONG_BIN=$(which jingbong)
+   JINGBONG_USER=$(whoami)
    ```
 
 2. Write the service file:
@@ -98,9 +98,9 @@ The agent should run all of these commands directly:
 
    [Service]
    Type=simple
-   User=$CYRUS_USER
-   EnvironmentFile=/home/$CYRUS_USER/.cyrus/.env
-   ExecStart=$CYRUS_BIN
+   User=$JINGBONG_USER
+   EnvironmentFile=/home/$JINGBONG_USER/.jingbong/.env
+   ExecStart=$JINGBONG_BIN
    Restart=always
    RestartSec=10
 
@@ -146,12 +146,12 @@ pm2 save
 
 ## Step 5: Sandbox CA Certificate Trust (if sandbox enabled)
 
-If the user's `~/.cyrus/config.json` has `sandbox.enabled: true`, check whether the egress proxy CA certificate is trusted in the system keychain.
+If the user's `~/.jingbong/config.json` has `sandbox.enabled: true`, check whether the egress proxy CA certificate is trusted in the system keychain.
 
 **Check if sandbox is enabled:**
 
 ```bash
-grep -o '"enabled":\s*true' ~/.cyrus/config.json 2>/dev/null | head -1
+grep -o '"enabled":\s*true' ~/.jingbong/config.json 2>/dev/null | head -1
 ```
 
 If sandbox is enabled, check trust status:
@@ -165,13 +165,13 @@ security find-certificate -c "Cyrus Egress Proxy CA" /Library/Keychains/System.k
 - If not found (exit code 44): inform the user and offer to run the trust command:
 
 ```bash
-sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain ~/.cyrus/certs/cyrus-egress-ca.pem
+sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain ~/.jingbong/certs/jingbong-egress-ca.pem
 ```
 
-On Linux, check with `test -f /usr/local/share/ca-certificates/cyrus-egress-ca.crt`. If not present:
+On Linux, check with `test -f /usr/local/share/ca-certificates/jingbong-egress-ca.crt`. If not present:
 
 ```bash
-sudo cp ~/.cyrus/certs/cyrus-egress-ca.pem /usr/local/share/ca-certificates/cyrus-egress-ca.crt
+sudo cp ~/.jingbong/certs/jingbong-egress-ca.pem /usr/local/share/ca-certificates/jingbong-egress-ca.crt
 sudo update-ca-certificates
 ```
 

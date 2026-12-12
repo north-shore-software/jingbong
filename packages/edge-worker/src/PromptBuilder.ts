@@ -13,7 +13,7 @@ import {
 	requireLinearWorkspaceId,
 	type WebhookAgentSession,
 	type WebhookComment,
-} from "cyrus-core";
+} from "jingbong-core";
 import type { GitService } from "./GitService.js";
 
 /**

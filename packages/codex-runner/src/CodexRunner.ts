@@ -1,6 +1,10 @@
 import crypto from "node:crypto";
 import { EventEmitter } from "node:events";
-import type { IAgentRunner, IMessageFormatter, SDKMessage } from "cyrus-core";
+import type {
+	IAgentRunner,
+	IMessageFormatter,
+	SDKMessage,
+} from "jingbong-core";
 import { AppServerCodexBackend } from "./backend/AppServerCodexBackend.js";
 import type {
 	CodexBackend,

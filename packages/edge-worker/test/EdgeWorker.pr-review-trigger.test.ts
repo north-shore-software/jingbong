@@ -6,16 +6,16 @@ import type {
 	RepositoryConfig,
 	SessionCheckout,
 	Workspace,
-} from "cyrus-core";
-import { OpenCodeRunner } from "cyrus-opencode-runner";
+} from "jingbong-core";
+import { OpenCodeRunner } from "jingbong-opencode-runner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EdgeWorker } from "../src/EdgeWorker.js";
 import { SharedApplicationServer } from "../src/SharedApplicationServer.js";
 import { CommentThreadActivitySink } from "../src/sinks/CommentThreadActivitySink.js";
 import * as writableSession from "../src/writableSession.js";
 
-vi.mock("cyrus-opencode-runner");
-vi.mock("cyrus-linear-event-transport");
+vi.mock("jingbong-opencode-runner");
+vi.mock("jingbong-linear-event-transport");
 vi.mock("../src/SharedApplicationServer.js");
 vi.mock("../src/writableSession.js", async (importOriginal) => {
 	const actual = (await importOriginal()) as typeof writableSession;
@@ -27,7 +27,7 @@ vi.mock("../src/writableSession.js", async (importOriginal) => {
 
 describe("EdgeWorker - GitHub PR sessions (Phase 5)", () => {
 	let tmpRoot: string;
-	let cyrusHome: string;
+	let jingbongHome: string;
 	let edgeWorker: EdgeWorker;
 	let mockGitHubCommentService: any;
 	let capturedOpenCodeConfigs: any[];
@@ -137,14 +137,14 @@ describe("EdgeWorker - GitHub PR sessions (Phase 5)", () => {
 		capturedOpenCodeConfigs = [];
 		delete process.env.GITHUB_BOT_USERNAME;
 		tmpRoot = mkdtempSync(join(tmpdir(), "ew-github-pr-"));
-		cyrusHome = join(tmpRoot, "cyrus-home");
-		mkdirSync(cyrusHome, { recursive: true });
+		jingbongHome = join(tmpRoot, "cyrus-home");
+		mkdirSync(jingbongHome, { recursive: true });
 
 		mockRepository = {
 			id: "test-repo",
 			name: "my-repo",
 			repositoryPath: join(tmpRoot, "repos", "my-repo"),
-			workspaceBaseDir: join(cyrusHome, "worktrees"),
+			workspaceBaseDir: join(jingbongHome, "worktrees"),
 			baseBranch: "main",
 			githubUrl: "https://github.com/testorg/my-repo",
 			linearWorkspaceId: "ws-1",
@@ -168,7 +168,7 @@ describe("EdgeWorker - GitHub PR sessions (Phase 5)", () => {
 		};
 
 		const config: EdgeWorkerConfig = {
-			cyrusHome,
+			jingbongHome,
 			defaultRunner: "opencode",
 			repositories: [mockRepository],
 			linearWorkspaces: {
@@ -214,7 +214,7 @@ describe("EdgeWorker - GitHub PR sessions (Phase 5)", () => {
 	});
 
 	it("creates a read-only session on an external PR when @mentioned and resumes it on subsequent mentions", async () => {
-		const wtPath = join(cyrusHome, "worktrees", "my-repo-PR-42", "pr-42");
+		const wtPath = join(jingbongHome, "worktrees", "my-repo-PR-42", "pr-42");
 		const checkout: SessionCheckout = {
 			mode: "readonly",
 			repos: {
@@ -343,7 +343,7 @@ describe("EdgeWorker - GitHub PR sessions (Phase 5)", () => {
 	});
 
 	it("resumes a Jingbong-created build PR session, syncs origin/<branch>, publishes via GitHub App, and does not cross-post to Linear", async () => {
-		const wtPath = join(cyrusHome, "worktrees", "ENG-42", "build-c1");
+		const wtPath = join(jingbongHome, "worktrees", "ENG-42", "build-c1");
 		const checkout: SessionCheckout = {
 			mode: "writable",
 			repos: {
@@ -556,7 +556,7 @@ describe("EdgeWorker - GitHub PR sessions (Phase 5)", () => {
 	});
 
 	it("queues a second mention on the same PR until the first turn finishes", async () => {
-		const wtPath = join(cyrusHome, "worktrees", "my-repo-PR-42", "pr-42");
+		const wtPath = join(jingbongHome, "worktrees", "my-repo-PR-42", "pr-42");
 		vi.spyOn(
 			(edgeWorker as any).gitService,
 			"createSessionCheckout",

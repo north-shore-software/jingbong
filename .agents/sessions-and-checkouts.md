@@ -148,7 +148,7 @@ the same session model.
   with one worktree per repo, named after the repo (`workspace.repoPaths`).
 - Cleanup: `handleIssueStateChangeMessage` (issue Done or Canceled) calls
   `GitService.deleteWorktree(<ISSUE-ID>)` under
-  `getDefaultWorktreesDir(cyrusHome)`.
+  `getDefaultWorktreesDir(jingbongHome)`.
 - Sessions are persisted whole by `AgentSessionManager.serializeState` (minus
   the runner), so new fields on `CyrusAgentSession` survive restarts.
 - Tools: `ToolPermissionResolver.buildAllowedTools` / `buildDisallowedTools`.
@@ -299,7 +299,7 @@ Two layers, both required:
    scrubbing, and GitHub App commit/push/PR step into the writable session
    profile and on-complete hook, without weakening `build`'s current isolation.
    Persist `owner/repo#prNumber -> sessionId` when PRs are opened.
-5. **GitHub PR sessions & cleanup.** Keep `cyrus-github-event-transport` /
+5. **GitHub PR sessions & cleanup.** Keep `jingbong-github-event-transport` /
    token resolution / per-PR queueing, and replace `handleGitHubWebhook`'s
    throwaway session wiring with the unified session model:
    - Mention on a Jingbong-created PR → look up `owner/repo#prNumber`, sync

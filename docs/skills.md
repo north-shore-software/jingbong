@@ -223,8 +223,8 @@ commands above, `repo` does not start an agent session.
 ## Custom skills
 
 You can add your own skills — or override the bundled `cp`, `opt`, and `build`
-skills — by placing `<name>/SKILL.md` in `~/.cyrus/skills/` (or the directory
-set in `CYRUS_SKILLS_DIR`).
+skills — by placing `<name>/SKILL.md` in `~/.jingbong/skills/` (or the directory
+set in `JINGBONG_SKILLS_DIR`).
 
 A skill's YAML frontmatter controls how Jingbong runs it:
 

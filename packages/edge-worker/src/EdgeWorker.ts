@@ -5,17 +5,18 @@ import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { LinearClient } from "@linear/sdk";
+import { Sessions, streamableHttp } from "fastify-mcp";
 import type {
 	McpServerConfig,
 	SDKMessage,
 	WarmQuery,
-} from "cyrus-claude-runner";
+} from "jingbong-claude-runner";
 import {
 	buildBaseSessionEnv,
 	ClaudeRunner,
 	normalizeMcpHttpTransport,
-} from "cyrus-claude-runner";
-import { CodexRunner } from "cyrus-codex-runner";
+} from "jingbong-claude-runner";
+import { CodexRunner } from "jingbong-codex-runner";
 import type {
 	AgentActivityCreateInput,
 	AgentEvent,
@@ -44,7 +45,7 @@ import type {
 	UserPromptMessage,
 	Webhook,
 	WebhookAgentSession,
-} from "cyrus-core";
+} from "jingbong-core";
 import {
 	AgentActivityContentType,
 	createLogger,
@@ -64,8 +65,8 @@ import {
 	requireLinearWorkspaceId,
 	resolvePath,
 	WebhookIpValidator,
-} from "cyrus-core";
-import { GeminiRunner } from "cyrus-gemini-runner";
+} from "jingbong-core";
+import { GeminiRunner } from "jingbong-gemini-runner";
 import {
 	extractCommentAuthor,
 	extractCommentBody,
@@ -89,18 +90,17 @@ import {
 	isIssueCommentPayload,
 	isPullRequestReviewCommentPayload,
 	isPullRequestReviewPayload,
-} from "cyrus-github-event-transport";
+} from "jingbong-github-event-transport";
 import {
 	LinearEventTransport,
 	LinearIssueTrackerService,
 	type LinearOAuthConfig,
-} from "cyrus-linear-event-transport";
+} from "jingbong-linear-event-transport";
 import {
 	type CyrusToolsOptions,
 	createCyrusToolsServer,
-} from "cyrus-mcp-tools";
-import { OpenCodeRunner } from "cyrus-opencode-runner";
-import { Sessions, streamableHttp } from "fastify-mcp";
+} from "jingbong-mcp-tools";
+import { OpenCodeRunner } from "jingbong-opencode-runner";
 import { ActivityPoster } from "./ActivityPoster.js";
 import { AgentSessionManager } from "./AgentSessionManager.js";
 import { AskUserQuestionHandler } from "./AskUserQuestionHandler.js";
@@ -198,7 +198,7 @@ export class EdgeWorker extends EventEmitter {
 	private gitHubCommentService: GitHubCommentService; // Service for posting comments back to GitHub PRs
 	private persistenceManager: PersistenceManager;
 	private sharedApplicationServer: SharedApplicationServer;
-	private cyrusHome: string;
+	private jingbongHome: string;
 	private globalSessionRegistry: GlobalSessionRegistry; // Centralized session storage across all repositories
 	private configPath?: string; // Path to config.json file
 	/** @internal - Exposed for testing only */
@@ -230,7 +230,7 @@ export class EdgeWorker extends EventEmitter {
 	private activityPoster: ActivityPoster;
 	private configManager: ConfigManager;
 	private promptBuilder: PromptBuilder;
-	private readonly cyrusToolsMcpEndpoint = "/mcp/cyrus-tools";
+	private readonly cyrusToolsMcpEndpoint = "/mcp/jingbong-tools";
 	private cyrusToolsMcpRegistered = false;
 	private cyrusToolsMcpRequestContext =
 		new AsyncLocalStorage<CyrusToolsMcpContext>();
@@ -241,7 +241,7 @@ export class EdgeWorker extends EventEmitter {
 	private egressProxy: EgressProxy | null = null;
 	/** Base SDK sandbox settings to pass to ClaudeRunner sessions (set when proxy starts) */
 	private sdkSandboxSettings:
-		| import("cyrus-claude-runner").SandboxSettings
+		| import("jingbong-claude-runner").SandboxSettings
 		| null = null;
 	/** CA cert path for MITM TLS termination (passed per-session env, not process.env) */
 	private egressCaCertPath: string | null = null;
@@ -257,7 +257,7 @@ export class EdgeWorker extends EventEmitter {
 	 * passed verbatim to `fs.readFileSync` (which does not expand tildes).
 	 * Repository-scoped paths are normalized separately in addNew /
 	 * updateModified; this covers the platform-level MCP config lists that
-	 * cyrus-hosted writes with literal `~/.cyrus/...` prefixes when
+	 * cyrus-hosted writes with literal `~/.jingbong/...` prefixes when
 	 * generating self-host config.
 	 */
 	private static normalizeConfigPaths(
@@ -275,10 +275,10 @@ export class EdgeWorker extends EventEmitter {
 	constructor(config: EdgeWorkerConfig) {
 		super();
 		this.config = EdgeWorker.normalizeConfigPaths(config);
-		this.cyrusHome = config.cyrusHome;
+		this.jingbongHome = config.jingbongHome;
 		this.logger = createLogger({ component: "EdgeWorker" });
 		this.persistenceManager = new PersistenceManager(
-			join(this.cyrusHome, "state"),
+			join(this.jingbongHome, "state"),
 		);
 
 		// Initialize GitHub comment service for posting replies to GitHub PRs
@@ -329,7 +329,7 @@ export class EdgeWorker extends EventEmitter {
 			},
 		};
 		this.repositoryRouter = new RepositoryRouter(repositoryRouterDeps);
-		this.gitService = new GitService({ cyrusHome: this.cyrusHome });
+		this.gitService = new GitService({ jingbongHome: this.jingbongHome });
 
 		// Initialize AskUserQuestion handler for elicitation via session activity sink
 		this.askUserQuestionHandler = new AskUserQuestionHandler({
@@ -344,7 +344,7 @@ export class EdgeWorker extends EventEmitter {
 		this.commentMode = new CommentModeHandler(
 			{
 				logger: this.logger,
-				cyrusHome: this.cyrusHome,
+				jingbongHome: this.jingbongHome,
 				opencodeDefaultModel: () => this.config.opencodeDefaultModel,
 				gitHubAppTokenProvider: () => this.gitHubAppTokenProvider,
 			},
@@ -395,10 +395,10 @@ export class EdgeWorker extends EventEmitter {
 		);
 
 		// Initialize webhook IP validator
-		// Enabled by default in self-hosted mode (CYRUS_HOST_EXTERNAL=true),
+		// Enabled by default in self-hosted mode (JINGBONG_HOST_EXTERNAL=true),
 		// can be overridden with WEBHOOK_IP_VALIDATION=false to disable
 		const isExternalHost =
-			process.env.CYRUS_HOST_EXTERNAL?.toLowerCase().trim() === "true";
+			process.env.JINGBONG_HOST_EXTERNAL?.toLowerCase().trim() === "true";
 		const ipValidationEnv =
 			process.env.WEBHOOK_IP_VALIDATION?.toLowerCase().trim();
 		const ipValidationEnabled =
@@ -497,7 +497,7 @@ export class EdgeWorker extends EventEmitter {
 		// Initialize user access control with global and per-repository configs
 		const repoAccessConfigs = new Map<
 			string,
-			import("cyrus-core").UserAccessControlConfig | undefined
+			import("jingbong-core").UserAccessControlConfig | undefined
 		>();
 		for (const repo of config.repositories) {
 			if (repo.isActive !== false) {
@@ -512,7 +512,7 @@ export class EdgeWorker extends EventEmitter {
 		// Initialize extracted service modules
 		this.attachmentService = new AttachmentService(
 			this.logger,
-			this.cyrusHome,
+			this.jingbongHome,
 			this.config.linearWorkspaces || {},
 		);
 		this.runnerSelectionService = new RunnerSelectionService(this.config);
@@ -571,7 +571,7 @@ export class EdgeWorker extends EventEmitter {
 
 		// Pre-warm the 30 most recent Claude sessions in the background
 		// so their first query after restart has near-zero cold-start latency.
-		// Disabled by default; opt in with CYRUS_ENABLE_WARM_SESSIONS=1.
+		// Disabled by default; opt in with JINGBONG_ENABLE_WARM_SESSIONS=1.
 		if (this.isWarmSessionsEnabled()) {
 			this.warmupRecentSessions(30).catch((err) => {
 				this.logger.warn("Session warmup failed (non-fatal):", err);
@@ -615,7 +615,7 @@ export class EdgeWorker extends EventEmitter {
 			this.logger.info("🛡️  Sandbox egress proxy: starting...");
 			this.egressProxy = new EgressProxy(
 				this.config.sandbox,
-				this.cyrusHome,
+				this.jingbongHome,
 				this.logger,
 			);
 			await this.egressProxy.start();
@@ -675,7 +675,7 @@ export class EdgeWorker extends EventEmitter {
 		// Get appropriate secret based on mode
 		const secret = useDirectWebhooks
 			? process.env.LINEAR_WEBHOOK_SECRET || ""
-			: process.env.CYRUS_API_KEY || "";
+			: process.env.JINGBONG_API_KEY || "";
 
 		this.linearEventTransport = new LinearEventTransport({
 			fastifyServer: this.sharedApplicationServer.getFastifyInstance(),
@@ -718,7 +718,7 @@ export class EdgeWorker extends EventEmitter {
 		// for webhook URL verification to succeed.
 		this.registerGitHubEventTransport();
 
-		// 3. Register MCP endpoint for cyrus-tools on the same Fastify server/port
+		// 3. Register MCP endpoint for jingbong-tools on the same Fastify server/port
 		await this.registerCyrusToolsMcpEndpoint();
 		// 4. Register /status endpoint for process activity monitoring
 		this.registerStatusEndpoint();
@@ -767,11 +767,11 @@ export class EdgeWorker extends EventEmitter {
 	private registerGitHubEventTransport(): void {
 		// Use direct GitHub signature verification only when BOTH:
 		// 1. GITHUB_WEBHOOK_SECRET is set (we have the secret to verify)
-		// 2. CYRUS_HOST_EXTERNAL is true (self-hosted: GitHub sends directly to us)
+		// 2. JINGBONG_HOST_EXTERNAL is true (self-hosted: GitHub sends directly to us)
 		// On cloud droplets, CYHOST forwards webhooks with Bearer token auth
 		// (it verifies the GitHub signature itself and doesn't forward the headers).
 		const isExternalHost =
-			process.env.CYRUS_HOST_EXTERNAL?.toLowerCase().trim() === "true";
+			process.env.JINGBONG_HOST_EXTERNAL?.toLowerCase().trim() === "true";
 		const hasGithubWebhookSecret =
 			process.env.GITHUB_WEBHOOK_SECRET != null &&
 			process.env.GITHUB_WEBHOOK_SECRET !== "";
@@ -779,7 +779,7 @@ export class EdgeWorker extends EventEmitter {
 		const verificationMode = useSignatureVerification ? "signature" : "proxy";
 		const secret = useSignatureVerification
 			? process.env.GITHUB_WEBHOOK_SECRET!
-			: process.env.CYRUS_API_KEY || "";
+			: process.env.JINGBONG_API_KEY || "";
 
 		this.gitHubEventTransport = new GitHubEventTransport({
 			fastifyServer: this.sharedApplicationServer.getFastifyInstance(),
@@ -832,7 +832,7 @@ export class EdgeWorker extends EventEmitter {
 		const appId = process.env.GITHUB_APP_ID;
 		const installationId = process.env.GITHUB_APP_INSTALLATION_ID;
 		if (appId && installationId) {
-			const pemPath = join(this.cyrusHome, "github-app.pem");
+			const pemPath = join(this.jingbongHome, "github-app.pem");
 			this.gitHubAppTokenProvider = new GitHubAppTokenProvider({
 				appId,
 				installationId,
@@ -1036,7 +1036,7 @@ export class EdgeWorker extends EventEmitter {
 						`- The stored repository URL has a typo (e.g. wrong org/owner) and doesn't match the repo this event came from.`,
 						`- The GitHub App / webhook is installed on a repo Jingbong isn't configured for at all.`,
 						``,
-						`**What to do:** open \`~/.cyrus/config.json\` on the worker and update the \`githubUrl\` of the relevant repository to \`https://github.com/${repoFullName}\`.`,
+						`**What to do:** open \`~/.jingbong/config.json\` on the worker and update the \`githubUrl\` of the relevant repository to \`https://github.com/${repoFullName}\`.`,
 					].join("\n");
 					this.gitHubCommentService
 						.postIssueComment({
@@ -1182,7 +1182,7 @@ export class EdgeWorker extends EventEmitter {
 				const loadedSkill = skillMatch
 					? await loadCommentSkill(
 							skillMatch[1]!,
-							commentSkillDirs(this.cyrusHome),
+							commentSkillDirs(this.jingbongHome),
 						)
 					: null;
 				sessionMode = loadedSkill?.build ? "writable" : "readonly";
@@ -1862,7 +1862,7 @@ ${modeInstructions.join("\n")}`;
 			this.logger.info("🛡️  Sandbox egress proxy: starting (config change)...");
 			this.egressProxy = new EgressProxy(
 				newConfig.sandbox!,
-				this.cyrusHome,
+				this.jingbongHome,
 				this.logger,
 			);
 			await this.egressProxy.start();
@@ -1938,7 +1938,7 @@ ${modeInstructions.join("\n")}`;
 					"🛡️  CA certificate is NOT trusted system-wide. To trust (requires sudo):",
 				);
 				this.logger.warn(
-					`🛡️  sudo cp ${certPath} /usr/local/share/ca-certificates/cyrus-egress-ca.crt && sudo update-ca-certificates`,
+					`🛡️  sudo cp ${certPath} /usr/local/share/ca-certificates/jingbong-egress-ca.crt && sudo update-ca-certificates`,
 				);
 			}
 			if (systemWideCert) {
@@ -1965,7 +1965,7 @@ ${modeInstructions.join("\n")}`;
 			if (process.platform === "linux") {
 				// Check if our cert exists in the system CA certificates directory
 				execSync(
-					"test -f /usr/local/share/ca-certificates/cyrus-egress-ca.crt",
+					"test -f /usr/local/share/ca-certificates/jingbong-egress-ca.crt",
 					{ stdio: "ignore" },
 				);
 				return true;
@@ -2352,7 +2352,7 @@ ${modeInstructions.join("\n")}`;
 		});
 
 		// Log verbose webhook info if enabled
-		if (process.env.CYRUS_WEBHOOK_DEBUG === "true") {
+		if (process.env.JINGBONG_WEBHOOK_DEBUG === "true") {
 			this.logger.debug(
 				`Full webhook payload:`,
 				JSON.stringify(webhook, null, 2),
@@ -2379,7 +2379,7 @@ ${modeInstructions.join("\n")}`;
 				// Handle issue title/description/attachments updates - feed changes into active session
 				await this.handleIssueContentUpdate(webhook);
 			} else {
-				if (process.env.CYRUS_WEBHOOK_DEBUG === "true") {
+				if (process.env.JINGBONG_WEBHOOK_DEBUG === "true") {
 					this.logger.debug(
 						`Unhandled webhook type: ${(webhook as any).action}`,
 					);
@@ -2419,7 +2419,7 @@ ${modeInstructions.join("\n")}`;
 		// TODO: When legacy handlers are removed, restore activeWebhookCount tracking here.
 
 		// Log verbose message info if enabled
-		if (process.env.CYRUS_WEBHOOK_DEBUG === "true") {
+		if (process.env.JINGBONG_WEBHOOK_DEBUG === "true") {
 			this.logger.debug(
 				`Internal message received: ${message.source}/${message.action}`,
 				JSON.stringify(message, null, 2),
@@ -2443,7 +2443,7 @@ ${modeInstructions.join("\n")}`;
 			} else {
 				// This branch should never be reached due to exhaustive type checking
 				// If it is reached, log the unexpected message for debugging
-				if (process.env.CYRUS_WEBHOOK_DEBUG === "true") {
+				if (process.env.JINGBONG_WEBHOOK_DEBUG === "true") {
 					const unexpectedMessage = message as InternalMessage;
 					this.logger.debug(
 						`Unhandled message action: ${unexpectedMessage.action}`,
@@ -2576,7 +2576,7 @@ ${modeInstructions.join("\n")}`;
 		}
 
 		// Build the set of repositories involved with this issue so per-repo
-		// cyrus-teardown.sh scripts (if present) can run before worktrees are
+		// jingbong-teardown.sh scripts (if present) can run before worktrees are
 		// removed. Source-of-truth is the session manager: each session's
 		// repositoryId maps to a configured RepositoryConfig.
 		const repoIds = new Set<string>();
@@ -2627,7 +2627,7 @@ ${modeInstructions.join("\n")}`;
 	): Promise<void> {
 		// Check if issue update trigger is enabled (defaults to true if not set)
 		if (this.config.issueUpdateTrigger === false) {
-			if (process.env.CYRUS_WEBHOOK_DEBUG === "true") {
+			if (process.env.JINGBONG_WEBHOOK_DEBUG === "true") {
 				this.logger.debug(
 					"Issue update trigger is disabled, skipping issue content update",
 				);
@@ -2705,7 +2705,7 @@ ${modeInstructions.join("\n")}`;
 		// Find session(s) for this issue
 		const sessions = this.agentSessionManager.getSessionsByIssueId(issueId);
 		if (sessions.length === 0) {
-			if (process.env.CYRUS_WEBHOOK_DEBUG === "true") {
+			if (process.env.JINGBONG_WEBHOOK_DEBUG === "true") {
 				this.logger.debug(
 					`No sessions found for issue ${issueIdentifier} to receive update`,
 				);
@@ -2723,7 +2723,7 @@ ${modeInstructions.join("\n")}`;
 			}
 			const workspaceFolderName = basename(firstSession.workspace.path);
 			const attachmentsDir = join(
-				this.cyrusHome,
+				this.jingbongHome,
 				workspaceFolderName,
 				"attachments",
 			);
@@ -2933,7 +2933,11 @@ ${modeInstructions.join("\n")}`;
 		const safeKey = sessionKeyOrWorkspacePath.includes("/")
 			? basename(sessionKeyOrWorkspacePath)
 			: sessionKeyOrWorkspacePath;
-		return join(this.cyrusHome, `${issueIdentifier}-${safeKey}`, "attachments");
+		return join(
+			this.jingbongHome,
+			`${issueIdentifier}-${safeKey}`,
+			"attachments",
+		);
 	}
 
 	/**
@@ -3057,8 +3061,8 @@ ${modeInstructions.join("\n")}`;
 							slugByRepoId.get(repo.id),
 						)
 				: undefined;
-		let workspace: import("cyrus-core").Workspace;
-		let checkout: import("cyrus-core").SessionCheckout;
+		let workspace: import("jingbong-core").Workspace;
+		let checkout: import("jingbong-core").SessionCheckout;
 		try {
 			const created = await this.gitService.createSessionCheckout({
 				sessionKey,
@@ -3967,7 +3971,7 @@ ${modeInstructions.join("\n")}`;
 			typeof fastify.addHook !== "function"
 		) {
 			console.warn(
-				"[EdgeWorker] Skipping cyrus-tools MCP endpoint registration: Fastify instance does not support register/addHook",
+				"[EdgeWorker] Skipping jingbong-tools MCP endpoint registration: Fastify instance does not support register/addHook",
 			);
 			return;
 		}
@@ -3992,13 +3996,13 @@ ${modeInstructions.join("\n")}`;
 				)
 			) {
 				_reply.code(401).send({
-					error: "Unauthorized cyrus-tools MCP request",
+					error: "Unauthorized jingbong-tools MCP request",
 				});
 				done();
 				return;
 			}
 
-			const rawContextHeader = request.headers?.["x-cyrus-mcp-context-id"];
+			const rawContextHeader = request.headers?.["x-jingbong-mcp-context-id"];
 			const contextId = Array.isArray(rawContextHeader)
 				? rawContextHeader[0]
 				: rawContextHeader;
@@ -4010,18 +4014,18 @@ ${modeInstructions.join("\n")}`;
 
 		this.cyrusToolsMcpSessions.on("connected", (sessionId) => {
 			console.log(
-				`[EdgeWorker] cyrus-tools MCP session connected: ${sessionId}`,
+				`[EdgeWorker] jingbong-tools MCP session connected: ${sessionId}`,
 			);
 		});
 
 		this.cyrusToolsMcpSessions.on("terminated", (sessionId) => {
 			console.log(
-				`[EdgeWorker] cyrus-tools MCP session terminated: ${sessionId}`,
+				`[EdgeWorker] jingbong-tools MCP session terminated: ${sessionId}`,
 			);
 		});
 
 		this.cyrusToolsMcpSessions.on("error", (error) => {
-			console.error("[EdgeWorker] cyrus-tools MCP session error:", error);
+			console.error("[EdgeWorker] jingbong-tools MCP session error:", error);
 		});
 
 		await fastify.register(streamableHttp, {
@@ -4033,14 +4037,14 @@ ${modeInstructions.join("\n")}`;
 					this.cyrusToolsMcpRequestContext.getStore()?.contextId;
 				if (!contextId) {
 					throw new Error(
-						"Missing x-cyrus-mcp-context-id header for cyrus-tools MCP request",
+						"Missing x-jingbong-mcp-context-id header for jingbong-tools MCP request",
 					);
 				}
 
 				const context = this.mcpConfigService.getContext(contextId);
 				if (!context) {
 					throw new Error(
-						`Unknown cyrus-tools MCP context '${contextId}'. Build MCP config before connecting.`,
+						`Unknown jingbong-tools MCP context '${contextId}'. Build MCP config before connecting.`,
 					);
 				}
 
@@ -4605,7 +4609,7 @@ ${input.userComment}
 		const effectiveSessionMode = sessionMode ?? session.checkout?.mode;
 		const hiddenEnv =
 			effectiveSessionMode === "writable"
-				? await buildHiddenEnv(this.cyrusHome)
+				? await buildHiddenEnv(this.jingbongHome)
 				: undefined;
 		const gitMetadataDirectories =
 			effectiveSessionMode === "writable"
@@ -4648,7 +4652,7 @@ ${input.userComment}
 					: this.config.githubMcpConfigs,
 			strictMcpConfig: this.config.strictMcpConfig,
 			linearWorkspaceId,
-			cyrusHome: this.cyrusHome,
+			jingbongHome: this.jingbongHome,
 			sessionMode: effectiveSessionMode,
 			hiddenEnv,
 			gitMetadataDirectories,
@@ -4836,10 +4840,10 @@ ${input.userComment}
 	 * Warm sessions are an opt-in optimization that pre-spawns Claude Code
 	 * subprocesses on startup so the first query after a restart skips the
 	 * cold-start cost. Disabled by default; opt in by setting
-	 * `CYRUS_ENABLE_WARM_SESSIONS=1` (or `=true`).
+	 * `JINGBONG_ENABLE_WARM_SESSIONS=1` (or `=true`).
 	 */
 	private isWarmSessionsEnabled(): boolean {
-		const raw = process.env.CYRUS_ENABLE_WARM_SESSIONS;
+		const raw = process.env.JINGBONG_ENABLE_WARM_SESSIONS;
 		if (!raw) return false;
 		const v = raw.toLowerCase().trim();
 		return v === "1" || v === "true";

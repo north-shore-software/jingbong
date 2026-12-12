@@ -4,7 +4,7 @@ import type {
 	ILogger,
 	RepoSetupHookEvent,
 	RepositoryConfig,
-} from "cyrus-core";
+} from "jingbong-core";
 
 export class ActivityPoster {
 	private issueTrackers: Map<string, IIssueTrackerService>;
@@ -231,7 +231,7 @@ export class ActivityPoster {
 			return null;
 		}
 
-		return "The setup script does not run with sudo privileges. Keep `cyrus-setup.sh` to repo-local setup and preinstall privileged dependencies (npm or apt packages) on the host.";
+		return "The setup script does not run with sudo privileges. Keep `jingbong-setup.sh` to repo-local setup and preinstall privileged dependencies (npm or apt packages) on the host.";
 	}
 
 	private looksLikeSudoFailure(output: string): boolean {

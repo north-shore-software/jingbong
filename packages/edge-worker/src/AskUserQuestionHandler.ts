@@ -21,12 +21,12 @@ import type {
 	AskUserQuestionResult,
 	IIssueTrackerService,
 	ILogger,
-} from "cyrus-core";
+} from "jingbong-core";
 import {
 	AgentActivityContentType,
 	AgentActivitySignal,
 	createLogger,
-} from "cyrus-core";
+} from "jingbong-core";
 
 import type { IActivitySink } from "./sinks/index.js";
 

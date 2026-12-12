@@ -19,8 +19,12 @@ import type {
 	SessionCheckout,
 	Workspace,
 	WritableRepoCheckout,
-} from "cyrus-core";
-import { createLogger, getDefaultWorktreesDir, type ILogger } from "cyrus-core";
+} from "jingbong-core";
+import {
+	createLogger,
+	getDefaultWorktreesDir,
+	type ILogger,
+} from "jingbong-core";
 import { WorktreeIncludeService } from "./WorktreeIncludeService.js";
 
 /**
@@ -76,13 +80,13 @@ export interface CreateSessionCheckoutResult {
 }
 
 export interface GitServiceOptions {
-	cyrusHome?: string;
+	jingbongHome?: string;
 }
 
 export interface DeleteWorktreeOptions {
 	/**
 	 * Repositories involved with this issue's workspace. When provided, each
-	 * repo's `cyrus-teardown.sh` (if present) is invoked before worktree removal,
+	 * repo's `jingbong-teardown.sh` (if present) is invoked before worktree removal,
 	 * with `cwd` set to that repo's worktree subdirectory.
 	 *
 	 * In the single-repo layout, the worktree subdirectory is the workspace root.
@@ -91,10 +95,10 @@ export interface DeleteWorktreeOptions {
 	repositories?: RepositoryConfig[];
 }
 
-/** Timeout for repo setup scripts (cyrus-setup.*). */
+/** Timeout for repo setup scripts (jingbong-setup.*). */
 const SETUP_TIMEOUT_MS = 5 * 60 * 1000;
 
-/** Timeout for repo teardown scripts (cyrus-teardown.*). */
+/** Timeout for repo teardown scripts (jingbong-teardown.*). */
 const TEARDOWN_TIMEOUT_MS = 2 * 60 * 1000;
 
 const HOOK_OUTPUT_TAIL_MAX_BYTES = 64 * 1024;
@@ -253,12 +257,12 @@ class HookOutputCollector {
 export class GitService {
 	private logger: ILogger;
 	private worktreeIncludeService: WorktreeIncludeService;
-	private cyrusHome: string;
+	private jingbongHome: string;
 
 	constructor(options?: GitServiceOptions, logger?: ILogger) {
 		this.logger = logger ?? createLogger({ component: "GitService" });
 		this.worktreeIncludeService = new WorktreeIncludeService(this.logger);
-		this.cyrusHome = options?.cyrusHome ?? join(homedir(), ".cyrus");
+		this.jingbongHome = options?.jingbongHome ?? join(homedir(), ".jingbong");
 	}
 
 	/**
@@ -1214,7 +1218,7 @@ export class GitService {
 	 * directory is the root in both cases.
 	 *
 	 * If `options.repositories` is supplied, each repo's per-repo
-	 * `cyrus-teardown.sh` (if present in its repo root) is invoked **before**
+	 * `jingbong-teardown.sh` (if present in its repo root) is invoked **before**
 	 * the worktrees are removed, with `cwd` set to that repo's worktree
 	 * subdirectory. A failure in one repo's teardown does not block the others
 	 * or the final `rmSync`.
@@ -1227,7 +1231,7 @@ export class GitService {
 		options: DeleteWorktreeOptions = {},
 	): Promise<void> {
 		const workspacePath = join(
-			getDefaultWorktreesDir(this.cyrusHome),
+			getDefaultWorktreesDir(this.jingbongHome),
 			issueIdentifier,
 		);
 
@@ -1441,7 +1445,7 @@ export class GitService {
 	}
 
 	/**
-	 * Find and run a repository-specific setup script (cyrus-setup.sh/.ps1/.cmd/.bat)
+	 * Find and run a repository-specific setup script (jingbong-setup.sh/.ps1/.cmd/.bat)
 	 */
 	private async runRepoSetupScript(
 		workspacePath: string,
@@ -1465,7 +1469,7 @@ export class GitService {
 	}
 
 	/**
-	 * Find and run a repository-specific teardown script (cyrus-teardown.sh/.ps1/.cmd/.bat).
+	 * Find and run a repository-specific teardown script (jingbong-teardown.sh/.ps1/.cmd/.bat).
 	 *
 	 * Mirrors {@link runRepoSetupScript} but is invoked from {@link deleteWorktree}
 	 * immediately before the worktree subdirectory is removed. Only
@@ -1488,7 +1492,7 @@ export class GitService {
 
 	/**
 	 * Shared discovery+dispatch for repo-scoped hook scripts (setup and teardown).
-	 * Looks in `workspacePath` for `cyrus-<hook>.{sh,ps1,cmd,bat}` and runs the
+	 * Looks in `workspacePath` for `jingbong-<hook>.{sh,ps1,cmd,bat}` and runs the
 	 * first compatible variant with `cwd` set to `workspacePath`.
 	 */
 	private async runRepoHookScript(opts: {
@@ -1502,10 +1506,10 @@ export class GitService {
 	}): Promise<void> {
 		const isWindows = process.platform === "win32";
 		const candidates = [
-			{ file: `cyrus-${opts.hook}.sh`, platform: "unix" as const },
-			{ file: `cyrus-${opts.hook}.ps1`, platform: "windows" as const },
-			{ file: `cyrus-${opts.hook}.cmd`, platform: "windows" as const },
-			{ file: `cyrus-${opts.hook}.bat`, platform: "windows" as const },
+			{ file: `jingbong-${opts.hook}.sh`, platform: "unix" as const },
+			{ file: `jingbong-${opts.hook}.ps1`, platform: "windows" as const },
+			{ file: `jingbong-${opts.hook}.cmd`, platform: "windows" as const },
+			{ file: `jingbong-${opts.hook}.bat`, platform: "windows" as const },
 		];
 
 		const available = candidates.find((c) => {
@@ -1616,7 +1620,7 @@ export class GitService {
 							durationMs: Date.now() - startedAt,
 							errorMessage: "Repository setup hook is not executable",
 							stderrTail:
-								"Make cyrus-setup.sh executable in the repository and commit the executable bit: git update-index --chmod=+x cyrus-setup.sh",
+								"Make jingbong-setup.sh executable in the repository and commit the executable bit: git update-index --chmod=+x jingbong-setup.sh",
 							truncated: false,
 						});
 					}

@@ -10,7 +10,7 @@ import type {
 	AgentSessionInfo,
 	McpServerConfig,
 	SDKMessage,
-} from "cyrus-core";
+} from "jingbong-core";
 
 /**
  * Gemini CLI MCP server configuration
@@ -161,7 +161,7 @@ export {
 	WriteTodosToolResultSchema,
 	WriteTodosToolUseEventSchema,
 } from "./schemas.js";
-// Re-export McpServerConfig from cyrus-core for convenience
+// Re-export McpServerConfig from jingbong-core for convenience
 export type { McpServerConfig };
 
 /**
@@ -177,7 +177,7 @@ export type { McpServerConfig };
  * @example
  * ```typescript
  * const config: GeminiRunnerConfig = {
- *   cyrusHome: '/home/user/.cyrus',
+ *   jingbongHome: '/home/user/.jingbong',
  *   workingDirectory: '/path/to/repo',
  *   mcpConfig: {
  *     linear: {

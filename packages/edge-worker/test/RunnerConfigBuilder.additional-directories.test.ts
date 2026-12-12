@@ -1,4 +1,8 @@
-import type { CyrusAgentSession, ILogger, RepositoryConfig } from "cyrus-core";
+import type {
+	CyrusAgentSession,
+	ILogger,
+	RepositoryConfig,
+} from "jingbong-core";
 import { describe, expect, it } from "vitest";
 import {
 	type IMcpConfigProvider,
@@ -55,7 +59,7 @@ function buildIssueConfig(session: CyrusAgentSession) {
 		allowedTools: ["Read(**)"],
 		allowedDirectories: ["/repos/repo-a"],
 		disallowedTools: [],
-		cyrusHome: "/tmp/cyrus-home",
+		jingbongHome: "/tmp/cyrus-home",
 		linearWorkspaceId: "ws-1",
 		logger: silentLogger,
 		onMessage: () => {},
@@ -119,11 +123,11 @@ describe("resolveIssueMcpConfigPath", () => {
 		const repository = makeRepository();
 		const result = resolveIssueMcpConfigPath(
 			repository,
-			["/home/user/.cyrus/mcp-configs/mcp-supabase.json"],
+			["/home/user/.jingbong/mcp-configs/mcp-supabase.json"],
 			() => "/repo/.mcp.json",
 		);
 
-		expect(result).toBe("/home/user/.cyrus/mcp-configs/mcp-supabase.json");
+		expect(result).toBe("/home/user/.jingbong/mcp-configs/mcp-supabase.json");
 	});
 
 	it("uses repo MCP config when the repo owns an allowedTools override", () => {
@@ -134,7 +138,7 @@ describe("resolveIssueMcpConfigPath", () => {
 		} as unknown as RepositoryConfig;
 		const result = resolveIssueMcpConfigPath(
 			repository,
-			["/home/user/.cyrus/mcp-configs/mcp-supabase.json"],
+			["/home/user/.jingbong/mcp-configs/mcp-supabase.json"],
 			(repo) => (repo as RepositoryConfig).mcpConfigPath,
 		);
 

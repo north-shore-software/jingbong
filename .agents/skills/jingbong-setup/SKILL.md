@@ -9,9 +9,9 @@ One-command setup for self-hosted Jingbong. This orchestrator walks you through 
 
 ## CRITICAL Rules
 
-### Never Read or Write ~/.cyrus/.env Directly
+### Never Read or Write ~/.jingbong/.env Directly
 
-**FORBIDDEN:** Do NOT use `Read`, `Edit`, or `Write` tools on `~/.cyrus/.env` or any file inside `~/.cyrus/`. This file contains secrets (API keys, tokens, signing secrets). All interaction with this file MUST go through `Bash` commands (`grep`, `printf >> ...`, etc.) which the user can see and approve. Never read its contents into the conversation context.
+**FORBIDDEN:** Do NOT use `Read`, `Edit`, or `Write` tools on `~/.jingbong/.env` or any file inside `~/.jingbong/`. This file contains secrets (API keys, tokens, signing secrets). All interaction with this file MUST go through `Bash` commands (`grep`, `printf >> ...`, etc.) which the user can see and approve. Never read its contents into the conversation context.
 
 ### Browser Automation
 
@@ -45,7 +45,7 @@ done
 
 ```bash
 # Create a fresh profile directory
-mkdir -p ~/.cyrus/chrome-profile
+mkdir -p ~/.jingbong/chrome-profile
 ```
 
 ```bash
@@ -53,11 +53,11 @@ mkdir -p ~/.cyrus/chrome-profile
 # macOS:
 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
   --remote-debugging-port=<port> \
-  --user-data-dir="$HOME/.cyrus/chrome-profile" &
+  --user-data-dir="$HOME/.jingbong/chrome-profile" &
 
 # Linux:
 google-chrome --remote-debugging-port=<port> \
-  --user-data-dir="$HOME/.cyrus/chrome-profile" &
+  --user-data-dir="$HOME/.jingbong/chrome-profile" &
 ```
 
 ```bash
@@ -189,6 +189,6 @@ Pass the user's package manager preference from Step 0.
 
 1. **Skip-if-done** — Every sub-skill checks existing state first. Re-running `/setup` is safe.
 2. **Secrets never enter chat** — Credentials are either scraped via agent-browser or written via clipboard-to-env shell commands the user runs in their terminal.
-3. **Agent writes non-secret config** — Values like `CYRUS_SERVER_PORT` and `LINEAR_DIRECT_WEBHOOKS` are written directly by the agent.
+3. **Agent writes non-secret config** — Values like `JINGBONG_SERVER_PORT` and `LINEAR_DIRECT_WEBHOOKS` are written directly by the agent.
 4. **Browser automation when available** — Uses `agent-browser` for Linear app creation; falls back to guided manual steps if not installed.
 5. **Package manager aware** — The user's choice is used consistently throughout.

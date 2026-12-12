@@ -5,7 +5,7 @@ import type {
 	SDKMessage,
 	SDKResultMessage,
 	SDKUserMessage,
-} from "cyrus-core";
+} from "jingbong-core";
 import type {
 	NormalizedCodexEvent,
 	NormalizedCodexItem,

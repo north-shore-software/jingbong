@@ -1,8 +1,8 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createLogger, type RepositoryConfig } from "cyrus-core";
-import { LinearIssueTrackerService } from "cyrus-linear-event-transport";
+import { createLogger, type RepositoryConfig } from "jingbong-core";
+import { LinearIssueTrackerService } from "jingbong-linear-event-transport";
 import { describe, expect, it, vi } from "vitest";
 import {
 	buildReadonlySkillPrompt,
@@ -78,11 +78,11 @@ function setup({
 		routeRepositories: vi.fn().mockResolvedValue(routed),
 		pinRepositories: vi.fn().mockResolvedValue(undefined),
 	};
-	const cyrusHome = mkdtempSync(join(tmpdir(), "comment-mode-"));
+	const jingbongHome = mkdtempSync(join(tmpdir(), "comment-mode-"));
 	const handler = new CommentModeHandler(
 		{
 			logger: createLogger({ component: "test" }),
-			cyrusHome,
+			jingbongHome,
 			opencodeDefaultModel: () => undefined,
 			gitHubAppTokenProvider: () => null,
 		},

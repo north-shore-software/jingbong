@@ -8,8 +8,8 @@ import type {
 	Issue,
 	RepositoryConfig,
 	SessionCheckout,
-} from "cyrus-core";
-import { LinearIssueTrackerService } from "cyrus-linear-event-transport";
+} from "jingbong-core";
+import { LinearIssueTrackerService } from "jingbong-linear-event-transport";
 import type { CommentThreadOutputShaping } from "../sinks/CommentThreadActivitySink.js";
 import {
 	buildBuildSkillPrompt,
@@ -367,7 +367,7 @@ export class CommentModeHandler {
 		const loaded = skillMatch
 			? await loadCommentSkill(
 					skillMatch[1]!,
-					commentSkillDirs(this.host.cyrusHome),
+					commentSkillDirs(this.host.jingbongHome),
 				)
 			: null;
 		let skill: SkillRequest | null = null;
@@ -760,7 +760,7 @@ export class CommentModeHandler {
 
 	/**
 	 * A person's 🤔 on any comment runs the opt skill with that comment's text
-	 * as the question, once per comment: `<cyrusHome>/state/opt-reactions.json`
+	 * as the question, once per comment: `<jingbongHome>/state/opt-reactions.json`
 	 * remembers which comments already ran (delete an entry to allow a rerun).
 	 */
 	private async optFromReaction(
@@ -773,7 +773,11 @@ export class CommentModeHandler {
 		if (this.optClaimed.has(commentId)) return;
 		this.optClaimed.add(commentId);
 		try {
-			const ledger = join(this.host.cyrusHome, "state", "opt-reactions.json");
+			const ledger = join(
+				this.host.jingbongHome,
+				"state",
+				"opt-reactions.json",
+			);
 			let done: Record<string, string> = {};
 			try {
 				done = JSON.parse(await readFile(ledger, "utf8"));
@@ -817,7 +821,7 @@ export class CommentModeHandler {
 			}
 			const skill = await loadCommentSkill(
 				"opt",
-				commentSkillDirs(this.host.cyrusHome),
+				commentSkillDirs(this.host.jingbongHome),
 			);
 			if (!skill?.readonly) {
 				this.logger.warn("🤔 ignored: no readonly opt skill");

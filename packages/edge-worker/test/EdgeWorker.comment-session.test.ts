@@ -6,21 +6,21 @@ import type {
 	RepositoryConfig,
 	SessionCheckout,
 	Workspace,
-} from "cyrus-core";
-import { OpenCodeRunner } from "cyrus-opencode-runner";
+} from "jingbong-core";
+import { OpenCodeRunner } from "jingbong-opencode-runner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EdgeWorker } from "../src/EdgeWorker.js";
 import { SharedApplicationServer } from "../src/SharedApplicationServer.js";
 import { CommentThreadActivitySink } from "../src/sinks/CommentThreadActivitySink.js";
 import type { EdgeWorkerConfig } from "../src/types.js";
 
-vi.mock("cyrus-opencode-runner");
-vi.mock("cyrus-linear-event-transport");
+vi.mock("jingbong-opencode-runner");
+vi.mock("jingbong-linear-event-transport");
 vi.mock("../src/SharedApplicationServer.js");
 
 describe("EdgeWorker comment sessions (Phase 2)", () => {
 	let tmpRoot: string;
-	let cyrusHome: string;
+	let jingbongHome: string;
 	let edgeWorker: EdgeWorker;
 	let capturedOpenCodeConfigs: any[];
 	let mockCreateComment: ReturnType<typeof vi.fn>;
@@ -31,14 +31,14 @@ describe("EdgeWorker comment sessions (Phase 2)", () => {
 		vi.clearAllMocks();
 		capturedOpenCodeConfigs = [];
 		tmpRoot = mkdtempSync(join(tmpdir(), "ew-comment-session-"));
-		cyrusHome = join(tmpRoot, "cyrus-home");
-		mkdirSync(cyrusHome, { recursive: true });
+		jingbongHome = join(tmpRoot, "cyrus-home");
+		mkdirSync(jingbongHome, { recursive: true });
 
 		repo = {
 			id: "repo-1",
 			name: "alpha",
 			repositoryPath: join(tmpRoot, "repos", "alpha"),
-			workspaceBaseDir: join(cyrusHome, "worktrees"),
+			workspaceBaseDir: join(jingbongHome, "worktrees"),
 			baseBranch: "main",
 			linearWorkspaceId: "ws-1",
 			isActive: true,
@@ -91,7 +91,7 @@ describe("EdgeWorker comment sessions (Phase 2)", () => {
 		});
 
 		const config: EdgeWorkerConfig = {
-			cyrusHome,
+			jingbongHome,
 			defaultRunner: "opencode",
 			repositories: [repo],
 			linearWorkspaces: {
@@ -135,7 +135,7 @@ describe("EdgeWorker comment sessions (Phase 2)", () => {
 	});
 
 	it("starts a read-only session with standalone OpenCode, posts reply via sink, removes worktree, and recreates on follow-up", async () => {
-		const wtPath = join(cyrusHome, "worktrees", "ENG-10", "root1234");
+		const wtPath = join(jingbongHome, "worktrees", "ENG-10", "root1234");
 		const checkout: SessionCheckout = {
 			mode: "readonly",
 			repos: {
@@ -273,7 +273,7 @@ describe("EdgeWorker comment sessions (Phase 2)", () => {
 					updatedAt: 2,
 					repositories: [{ repositoryId: "repo-1", baseBranchName: "main" }],
 					workspace: {
-						path: join(cyrusHome, "worktrees", "ENG-10", "r1"),
+						path: join(jingbongHome, "worktrees", "ENG-10", "r1"),
 						isGitWorktree: true,
 					},
 					sessionKey: "r1",
@@ -301,7 +301,7 @@ describe("EdgeWorker comment sessions (Phase 2)", () => {
 	});
 
 	it("binds a thread:new skill session once its first top-level reply is posted, persists the map, and resumes on follow-up", async () => {
-		const wtPath = join(cyrusHome, "worktrees", "ENG-10", "opt-c1");
+		const wtPath = join(jingbongHome, "worktrees", "ENG-10", "opt-c1");
 		const checkout: SessionCheckout = {
 			mode: "readonly",
 			repos: {
@@ -445,7 +445,7 @@ describe("EdgeWorker comment sessions (Phase 2)", () => {
 	});
 
 	it("nudges on empty output for readonly skills and posts error if still empty", async () => {
-		const wtPath = join(cyrusHome, "worktrees", "ENG-10", "cp-empty");
+		const wtPath = join(jingbongHome, "worktrees", "ENG-10", "cp-empty");
 		vi.spyOn(
 			(edgeWorker as any).gitService,
 			"createSessionCheckout",

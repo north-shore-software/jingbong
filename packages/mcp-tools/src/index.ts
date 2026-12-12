@@ -1,4 +1,4 @@
 export {
 	type CyrusToolsOptions,
 	createCyrusToolsServer,
-} from "./tools/cyrus-tools/index.js";
+} from "./tools/jingbong-tools/index.js";

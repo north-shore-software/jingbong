@@ -51,13 +51,13 @@ export const BUNDLED_SKILLS_DIR = join(
 );
 
 /**
- * Where skills are looked up, in order: CYRUS_SKILLS_DIR (or
- * `<cyrusHome>/skills`), so a local skill can override a bundled one, then
+ * Where skills are looked up, in order: JINGBONG_SKILLS_DIR (or
+ * `<jingbongHome>/skills`), so a local skill can override a bundled one, then
  * the bundled skills.
  */
-export function commentSkillDirs(cyrusHome: string): string[] {
+export function commentSkillDirs(jingbongHome: string): string[] {
 	return [
-		process.env.CYRUS_SKILLS_DIR || join(cyrusHome, "skills"),
+		process.env.JINGBONG_SKILLS_DIR || join(jingbongHome, "skills"),
 		BUNDLED_SKILLS_DIR,
 	];
 }

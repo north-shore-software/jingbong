@@ -2,7 +2,7 @@ import {
 	type AgentActivityContent,
 	AgentActivitySignal,
 	type IIssueTrackerService,
-} from "cyrus-core";
+} from "jingbong-core";
 import type {
 	ActivityPostOptions,
 	ActivityPostResult,

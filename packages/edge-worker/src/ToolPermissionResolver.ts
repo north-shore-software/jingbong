@@ -3,13 +3,17 @@ import {
 	getCoordinatorTools,
 	getReadOnlyTools,
 	getSafeTools,
-} from "cyrus-claude-runner";
-import type { EdgeWorkerConfig, ILogger, RepositoryConfig } from "cyrus-core";
+} from "jingbong-claude-runner";
+import type {
+	EdgeWorkerConfig,
+	ILogger,
+	RepositoryConfig,
+} from "jingbong-core";
 import {
 	GITHUB_DEFAULT_ALLOWED_TOOLS,
 	LINEAR_DEFAULT_ALLOWED_TOOLS,
 	READ_ONLY_ALLOWED_TOOLS,
-} from "cyrus-core";
+} from "jingbong-core";
 
 /** Prompt type used for label-based tool/prompt selection */
 export type PromptType = "debugger" | "builder" | "scoper" | "orchestrator";
@@ -64,9 +68,9 @@ const FALLBACK_READ_ONLY_TOOLS = [
  * Unified tool permission resolver for issue and webhook-triggered sessions.
  *
  * The resolver is **additive only**: it never appends or strips tools after
- * the explicit list is chosen. The per-platform defaults live in cyrus-core
+ * the explicit list is chosen. The per-platform defaults live in jingbong-core
  * (`LINEAR_DEFAULT_ALLOWED_TOOLS`, `GITHUB_DEFAULT_ALLOWED_TOOLS`) and include workspace MCP prefixes
- * (`mcp__linear`, `mcp__cyrus-tools`, etc.) explicitly. Callers that want a
+ * (`mcp__linear`, `mcp__jingbong-tools`, etc.) explicitly. Callers that want a
  * tighter list pass `linearAllowedTools` / `githubAllowedTools` on `EdgeWorkerConfig`, or set repo-level
  * `allowedTools`. The repo override is a verbatim replacement, not an
  * intersection.

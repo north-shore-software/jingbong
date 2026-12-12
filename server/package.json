@@ -1,12 +1,11 @@
 {
-	"name": "cyrus-ai",
+	"name": "jingbong-server",
 	"version": "0.2.74",
-	"description": "AI-powered Linear issue automation using Claude",
+	"description": "Self-hosted Linear and GitHub coding agent",
 	"main": "dist/src/app.js",
 	"types": "dist/src/app.d.ts",
 	"bin": {
-		"jingbong": "./dist/src/app.js",
-		"cyrus": "./dist/src/app.js"
+		"jingbong": "./dist/src/app.js"
 	},
 	"type": "module",
 	"scripts": {
@@ -40,9 +39,9 @@
 	"dependencies": {
 		"@linear/sdk": "^64.0.0",
 		"commander": "^14.0.2",
-		"cyrus-claude-runner": "workspace:*",
-		"cyrus-core": "workspace:*",
-		"cyrus-edge-worker": "workspace:*",
+		"jingbong-claude-runner": "workspace:*",
+		"jingbong-core": "workspace:*",
+		"jingbong-edge-worker": "workspace:*",
 		"dotenv": "^16.5.0",
 		"express": "^5.3.0",
 		"fastify": "^5.12.7",

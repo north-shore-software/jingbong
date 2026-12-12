@@ -1,4 +1,4 @@
-import type { LinearIssueTrackerService } from "cyrus-linear-event-transport";
+import type { LinearIssueTrackerService } from "jingbong-linear-event-transport";
 
 /** A comment as comment mode reads it from Linear's GraphQL API. */
 export interface LinearCommentNode {

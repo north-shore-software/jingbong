@@ -12,7 +12,7 @@ import type {
 	Issue,
 	RepositoryConfig,
 	WebhookAgentSession,
-} from "cyrus-core";
+} from "jingbong-core";
 
 /**
  * Output structure from buildPrompt - contains everything needed to start a Claude session

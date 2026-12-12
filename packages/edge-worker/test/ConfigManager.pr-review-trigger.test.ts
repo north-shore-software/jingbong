@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import type { EdgeWorkerConfig, ILogger } from "cyrus-core";
+import type { EdgeWorkerConfig, ILogger } from "jingbong-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfigManager } from "../src/ConfigManager.js";
 
@@ -17,7 +17,7 @@ describe("ConfigManager - prReviewTrigger hot-reload (CYPACK-1273)", () => {
 
 	const baseConfig: EdgeWorkerConfig = {
 		proxyUrl: "http://localhost:3000",
-		cyrusHome: "/tmp/cyrus-home",
+		jingbongHome: "/tmp/cyrus-home",
 		repositories: [
 			{
 				id: "repo-1",

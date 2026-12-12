@@ -16,12 +16,12 @@ describe("CodexRunner MCP config mapping", () => {
 						Authorization: "Bearer linear-token",
 					},
 				},
-				"cyrus-tools": {
+				"jingbong-tools": {
 					type: "http",
-					url: "http://127.0.0.1:4444/mcp/cyrus-tools",
+					url: "http://127.0.0.1:4444/mcp/jingbong-tools",
 					headers: {
 						Authorization: "Bearer cyrus-api-key",
-						"x-cyrus-mcp-context-id": "repo-1:session-1",
+						"x-jingbong-mcp-context-id": "repo-1:session-1",
 					},
 				},
 			},
@@ -30,9 +30,9 @@ describe("CodexRunner MCP config mapping", () => {
 		expect(mcpServers.linear.http_headers).toEqual({
 			Authorization: "Bearer linear-token",
 		});
-		expect(mcpServers["cyrus-tools"].http_headers).toEqual({
+		expect(mcpServers["jingbong-tools"].http_headers).toEqual({
 			Authorization: "Bearer cyrus-api-key",
-			"x-cyrus-mcp-context-id": "repo-1:session-1",
+			"x-jingbong-mcp-context-id": "repo-1:session-1",
 		});
 	});
 
@@ -71,16 +71,16 @@ describe("CodexRunner MCP config mapping", () => {
 				"mcp__linear__list_issues",
 				"mcp__linear__create_issue",
 				"mcp__linear__list_issues",
-				"mcp__cyrus-tools__linear_agent_session_create_on_comment",
+				"mcp__jingbong-tools__linear_agent_session_create_on_comment",
 			],
 			mcpConfig: {
 				linear: {
 					type: "http",
 					url: "https://mcp.linear.app/mcp",
 				},
-				"cyrus-tools": {
+				"jingbong-tools": {
 					type: "http",
-					url: "http://127.0.0.1:4444/mcp/cyrus-tools",
+					url: "http://127.0.0.1:4444/mcp/jingbong-tools",
 				},
 			},
 		});
@@ -91,13 +91,13 @@ describe("CodexRunner MCP config mapping", () => {
 		]);
 		expect(mcpServers.linear.default_tools_approval_mode).toBe("approve");
 		expect(mcpServers.linear.tools).toBeUndefined();
-		expect(mcpServers["cyrus-tools"].enabled_tools).toEqual([
+		expect(mcpServers["jingbong-tools"].enabled_tools).toEqual([
 			"linear_agent_session_create_on_comment",
 		]);
-		expect(mcpServers["cyrus-tools"].default_tools_approval_mode).toBe(
+		expect(mcpServers["jingbong-tools"].default_tools_approval_mode).toBe(
 			"approve",
 		);
-		expect(mcpServers["cyrus-tools"].tools).toBeUndefined();
+		expect(mcpServers["jingbong-tools"].tools).toBeUndefined();
 	});
 
 	it("leaves Codex MCP servers unrestricted for server-wide Cyrus MCP allowedTools", () => {

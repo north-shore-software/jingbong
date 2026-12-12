@@ -27,7 +27,7 @@ const AUTH_ENV_KEYS = [
  * - MCP_CONNECTION_NONBLOCKING lets MCP servers connect in the background so
  *   both cold-start and pre-warm sessions return faster.
  */
-export const CYRUS_SESSION_ENV = {
+export const JINGBONG_SESSION_ENV = {
 	CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1",
 	CLAUDE_CODE_ENABLE_TASKS: "true",
 	CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: "1",
@@ -67,7 +67,7 @@ export function buildBaseSessionEnv(
 
 	return {
 		...env,
-		...CYRUS_SESSION_ENV,
+		...JINGBONG_SESSION_ENV,
 		...extra,
 	};
 }

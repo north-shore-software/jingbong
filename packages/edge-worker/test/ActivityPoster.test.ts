@@ -1,4 +1,4 @@
-import type { IIssueTrackerService, ILogger } from "cyrus-core";
+import type { IIssueTrackerService, ILogger } from "jingbong-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ActivityPoster } from "../src/ActivityPoster.js";
 
@@ -33,7 +33,7 @@ describe("ActivityPoster", () => {
 		await poster.postRepoSetupHookActivity("session-1", "workspace-1", {
 			status: "failed",
 			issueIdentifier: "ENG-97",
-			scriptName: "cyrus-setup.sh",
+			scriptName: "jingbong-setup.sh",
 			repositoryName: "test-repo",
 			durationMs: 1_200,
 			exitCode: 1,
@@ -54,7 +54,7 @@ describe("ActivityPoster", () => {
 		await poster.postRepoSetupHookActivity("session-1", "workspace-1", {
 			status: "failed",
 			issueIdentifier: "ENG-97",
-			scriptName: "cyrus-setup.sh",
+			scriptName: "jingbong-setup.sh",
 			repositoryName: "test-repo",
 			durationMs: 1_200,
 			exitCode: 42,

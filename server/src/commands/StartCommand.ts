@@ -1,4 +1,4 @@
-import type { EdgeConfig } from "cyrus-core";
+import type { EdgeConfig } from "jingbong-core";
 import { BaseCommand } from "./ICommand.js";
 
 /**

@@ -4,7 +4,7 @@ import type {
 	RepositoryConfig,
 	SessionCheckout,
 	Workspace,
-} from "cyrus-core";
+} from "jingbong-core";
 import type { CommentThreadOutputShaping } from "../sinks/CommentThreadActivitySink.js";
 import type { SessionMode } from "../ToolPermissionResolver.js";
 import type { RepoGitHubMetadata } from "../writableSession.js";
@@ -94,7 +94,7 @@ export interface PromptCommentSessionRequest {
 /** What comment mode needs from the EdgeWorker. */
 export interface CommentModeHost {
 	logger: ILogger;
-	cyrusHome: string;
+	jingbongHome: string;
 	opencodeDefaultModel(): string | undefined;
 	/** Mints GitHub App installation tokens; null when no App is configured. */
 	gitHubAppTokenProvider(): {

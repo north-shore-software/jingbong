@@ -1,4 +1,4 @@
-import type { SDKMessage } from "cyrus-core";
+import type { SDKMessage } from "jingbong-core";
 
 /**
  * Error codes for SimpleAgentRunner operations

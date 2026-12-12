@@ -3,8 +3,8 @@ import type {
 	EdgeWorkerConfig,
 	RepositoryConfig,
 	RunnerType,
-} from "cyrus-core";
-import { createLogger } from "cyrus-core";
+} from "jingbong-core";
+import { createLogger } from "jingbong-core";
 import { describe, expect, it, vi } from "vitest";
 import { RunnerConfigBuilder } from "../src/RunnerConfigBuilder.js";
 import {
@@ -81,7 +81,7 @@ describe("Writable session isolation (Phase 4)", () => {
 		const resolver = new ToolPermissionResolver(
 			{
 				repositories: [repoDefault],
-				cyrusHome: "/tmp/cyrus",
+				jingbongHome: "/tmp/cyrus",
 			} as EdgeWorkerConfig,
 			createLogger({ component: "test" }),
 		);
@@ -119,7 +119,7 @@ describe("Writable session isolation (Phase 4)", () => {
 			allowedDirectories: ["/repos/alpha"],
 			disallowedTools: [...WRITABLE_DISALLOWED_TOOLS],
 			linearWorkspaceId: "ws-1",
-			cyrusHome: "/tmp/cyrus",
+			jingbongHome: "/tmp/cyrus",
 			logger: createLogger({ component: "test" }),
 			onMessage: () => {},
 			onError: () => {},
@@ -138,7 +138,7 @@ describe("Writable session isolation (Phase 4)", () => {
 		expect(anyConfig.mcpConfigPath).toBeUndefined();
 		expect(mcpConfigProvider.buildMcpConfig).not.toHaveBeenCalled();
 		expect(anyConfig.hooks?.Stop).toBeUndefined();
-		expect(anyConfig.additionalEnv?.CYRUS_GH_TOKEN).toBeUndefined();
+		expect(anyConfig.additionalEnv?.JINGBONG_GH_TOKEN).toBeUndefined();
 		if (process.platform === "linux") {
 			expect(anyConfig.sandbox).toEqual({
 				readWritePaths: expect.arrayContaining([
@@ -150,7 +150,7 @@ describe("Writable session isolation (Phase 4)", () => {
 		}
 	});
 
-	it("strips secrets and omits Stop hook, MCP, and CYRUS_GH_TOKEN for Claude writable sessions", () => {
+	it("strips secrets and omits Stop hook, MCP, and JINGBONG_GH_TOKEN for Claude writable sessions", () => {
 		const { builder, mcpConfigProvider } = makeBuilder("claude");
 		const repo = makeRepo();
 		const session = makeWritableSession();
@@ -164,7 +164,7 @@ describe("Writable session isolation (Phase 4)", () => {
 			allowedDirectories: ["/repos/alpha"],
 			disallowedTools: [...WRITABLE_DISALLOWED_TOOLS],
 			linearWorkspaceId: "ws-1",
-			cyrusHome: "/tmp/cyrus",
+			jingbongHome: "/tmp/cyrus",
 			logger: createLogger({ component: "test" }),
 			onMessage: () => {},
 			onError: () => {},
@@ -179,7 +179,7 @@ describe("Writable session isolation (Phase 4)", () => {
 		expect(anyConfig.mcpConfig).toBeUndefined();
 		expect(anyConfig.mcpConfigPath).toBeUndefined();
 		expect(mcpConfigProvider.buildMcpConfig).not.toHaveBeenCalled();
-		expect(anyConfig.additionalEnv?.CYRUS_GH_TOKEN).toBeUndefined();
+		expect(anyConfig.additionalEnv?.JINGBONG_GH_TOKEN).toBeUndefined();
 		expect(anyConfig.additionalEnv?.LINEAR_API_KEY).toBe("");
 		expect(anyConfig.additionalEnv?.GITHUB_APP_PRIVATE_KEY).toBe("");
 	});

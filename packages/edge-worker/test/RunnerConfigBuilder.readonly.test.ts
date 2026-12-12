@@ -3,8 +3,8 @@ import type {
 	EdgeWorkerConfig,
 	RepositoryConfig,
 	RunnerType,
-} from "cyrus-core";
-import { createLogger } from "cyrus-core";
+} from "jingbong-core";
+import { createLogger } from "jingbong-core";
 import { describe, expect, it, vi } from "vitest";
 import { RunnerConfigBuilder } from "../src/RunnerConfigBuilder.js";
 import {
@@ -81,7 +81,7 @@ describe("Read-only session enforcement", () => {
 	it("ToolPermissionResolver returns read-only tools plus Glob/Grep and disallows write/Bash tools", () => {
 		const repo = makeRepo({ disallowedTools: ["WebFetch"] });
 		const resolver = new ToolPermissionResolver(
-			{ repositories: [repo], cyrusHome: "/tmp/cyrus" } as EdgeWorkerConfig,
+			{ repositories: [repo], jingbongHome: "/tmp/cyrus" } as EdgeWorkerConfig,
 			createLogger({ component: "test" }),
 		);
 
@@ -119,7 +119,7 @@ describe("Read-only session enforcement", () => {
 			allowedDirectories: ["/attachments", "/repos/alpha"],
 			disallowedTools: [...READ_ONLY_DISALLOWED_TOOLS],
 			linearWorkspaceId: "ws-1",
-			cyrusHome: "/tmp/cyrus",
+			jingbongHome: "/tmp/cyrus",
 			logger: createLogger({ component: "test" }),
 			onMessage: () => {},
 			onError: () => {},
@@ -138,7 +138,7 @@ describe("Read-only session enforcement", () => {
 		expect(anyConfig.mcpConfig).toBeUndefined();
 		expect(anyConfig.mcpConfigPath).toBeUndefined();
 		expect(mcpConfigProvider.buildMcpConfig).not.toHaveBeenCalled();
-		expect(anyConfig.additionalEnv?.CYRUS_GH_TOKEN).toBeUndefined();
+		expect(anyConfig.additionalEnv?.JINGBONG_GH_TOKEN).toBeUndefined();
 	});
 
 	it("sets standalone: true for OpenCode read-only sessions", () => {
@@ -155,7 +155,7 @@ describe("Read-only session enforcement", () => {
 			allowedDirectories: ["/repos/alpha"],
 			disallowedTools: [...READ_ONLY_DISALLOWED_TOOLS],
 			linearWorkspaceId: "ws-1",
-			cyrusHome: "/tmp/cyrus",
+			jingbongHome: "/tmp/cyrus",
 			logger: createLogger({ component: "test" }),
 			onMessage: () => {},
 			onError: () => {},
@@ -180,7 +180,7 @@ describe("Read-only session enforcement", () => {
 			allowedDirectories: ["/repos/alpha"],
 			disallowedTools: [...READ_ONLY_DISALLOWED_TOOLS],
 			linearWorkspaceId: "ws-1",
-			cyrusHome: "/tmp/cyrus",
+			jingbongHome: "/tmp/cyrus",
 			logger: createLogger({ component: "test" }),
 			onMessage: () => {},
 			onError: () => {},

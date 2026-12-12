@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, watch } from "node:fs";
 import { join } from "node:path";
-import { GitService } from "cyrus-edge-worker";
 import dotenv from "dotenv";
+import { GitService } from "jingbong-edge-worker";
 import { ConfigService } from "./services/ConfigService.js";
 import { Logger } from "./services/Logger.js";
 import { WorkerService } from "./services/WorkerService.js";
@@ -21,7 +21,7 @@ export class Application {
 	private readonly envFilePath: string;
 
 	constructor(
-		public readonly cyrusHome: string,
+		public readonly jingbongHome: string,
 		customEnvPath?: string,
 		version?: string,
 	) {
@@ -31,8 +31,8 @@ export class Application {
 		// Store version
 		this.version = version || "unknown";
 
-		// Determine the env file path: use custom path if provided, otherwise default to ~/.cyrus/.env
-		this.envFilePath = customEnvPath || join(cyrusHome, ".env");
+		// Determine the env file path: use custom path if provided, otherwise default to ~/.jingbong/.env
+		this.envFilePath = customEnvPath || join(jingbongHome, ".env");
 
 		// Ensure required directories exist
 		this.ensureRequiredDirectories();
@@ -44,12 +44,12 @@ export class Application {
 		this.setupEnvFileWatcher();
 
 		// Initialize services
-		this.config = new ConfigService(cyrusHome, this.logger);
-		this.git = new GitService({ cyrusHome }, this.logger);
+		this.config = new ConfigService(jingbongHome, this.logger);
+		this.git = new GitService({ jingbongHome }, this.logger);
 		this.worker = new WorkerService(
 			this.config,
 			this.git,
-			cyrusHome,
+			jingbongHome,
 			this.logger,
 			this.version,
 		);
@@ -94,15 +94,15 @@ export class Application {
 
 	/**
 	 * Ensure required directories exist:
-	 * repos dir (CYRUS_REPOS_DIR or ~/.cyrus/repos),
-	 * worktrees dir (CYRUS_WORKTREES_DIR or ~/.cyrus/worktrees),
-	 * and ~/.cyrus/mcp-configs
+	 * repos dir (JINGBONG_REPOS_DIR or ~/.jingbong/repos),
+	 * worktrees dir (JINGBONG_WORKTREES_DIR or ~/.jingbong/worktrees),
+	 * and ~/.jingbong/mcp-configs
 	 */
 	private ensureRequiredDirectories(): void {
 		const requiredDirs = [
-			getDefaultReposDir(this.cyrusHome),
-			getDefaultWorktreesDir(this.cyrusHome),
-			join(this.cyrusHome, "mcp-configs"),
+			getDefaultReposDir(this.jingbongHome),
+			getDefaultWorktreesDir(this.jingbongHome),
+			join(this.jingbongHome, "mcp-configs"),
 		];
 
 		for (const dirPath of requiredDirs) {

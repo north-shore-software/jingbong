@@ -1,4 +1,4 @@
-import { AgentActivityContentType } from "cyrus-core";
+import { AgentActivityContentType } from "jingbong-core";
 import { describe, expect, it, vi } from "vitest";
 import {
 	CommentThreadActivitySink,

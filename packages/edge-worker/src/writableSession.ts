@@ -9,7 +9,7 @@ import type {
 	RepositoryConfig,
 	SessionCheckout,
 	Workspace,
-} from "cyrus-core";
+} from "jingbong-core";
 import { replyRules } from "./comment-mode/skills.js";
 import { errorMessage, type SkillRequest } from "./comment-mode/types.js";
 
@@ -133,11 +133,11 @@ export function parseGitHubSlugFromRemote(remoteUrl: string): string | null {
  * `CREDENTIAL`) so a sandboxed writable agent's shell cannot read them.
  */
 export async function buildHiddenEnv(
-	cyrusHome: string,
+	jingbongHome: string,
 	sourceEnv: NodeJS.ProcessEnv = process.env,
 ): Promise<Record<string, string>> {
 	const hiddenEnv: Record<string, string> = {};
-	const envNames = await readFile(join(cyrusHome, ".env"), "utf8")
+	const envNames = await readFile(join(jingbongHome, ".env"), "utf8")
 		.then((t) =>
 			[...t.matchAll(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=/gm)].map(
 				(m) => m[1]!,
@@ -176,14 +176,14 @@ export async function buildGitHubAppEnv(
 	return {
 		...process.env,
 		GH_TOKEN: token,
-		CYRUS_GH_APP_TOKEN: token,
+		JINGBONG_GH_APP_TOKEN: token,
 		GIT_TERMINAL_PROMPT: "0",
 		GIT_CONFIG_COUNT: "2",
 		GIT_CONFIG_KEY_0: "credential.https://github.com.helper",
 		GIT_CONFIG_VALUE_0: "",
 		GIT_CONFIG_KEY_1: "credential.https://github.com.helper",
 		GIT_CONFIG_VALUE_1:
-			'!f() { echo username=x-access-token; echo "password=$CYRUS_GH_APP_TOKEN"; }; f',
+			'!f() { echo username=x-access-token; echo "password=$JINGBONG_GH_APP_TOKEN"; }; f',
 	};
 }
 

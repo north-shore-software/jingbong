@@ -15,21 +15,22 @@ export const DEFAULT_WORKTREES_DIR = "worktrees";
 export const DEFAULT_REPOS_DIR = "repos";
 
 /**
- * Resolves the repos directory, preferring CYRUS_REPOS_DIR env var over the default.
+ * Resolves the repos directory, preferring JINGBONG_REPOS_DIR env var over the default.
  */
-export function getDefaultReposDir(cyrusHome: string): string {
+export function getDefaultReposDir(jingbongHome: string): string {
 	return (
-		process.env.CYRUS_REPOS_DIR?.trim() || join(cyrusHome, DEFAULT_REPOS_DIR)
+		process.env.JINGBONG_REPOS_DIR?.trim() ||
+		join(jingbongHome, DEFAULT_REPOS_DIR)
 	);
 }
 
 /**
- * Resolves the worktrees directory, preferring CYRUS_WORKTREES_DIR env var over the default.
+ * Resolves the worktrees directory, preferring JINGBONG_WORKTREES_DIR env var over the default.
  */
-export function getDefaultWorktreesDir(cyrusHome: string): string {
+export function getDefaultWorktreesDir(jingbongHome: string): string {
 	return (
-		process.env.CYRUS_WORKTREES_DIR?.trim() ||
-		join(cyrusHome, DEFAULT_WORKTREES_DIR)
+		process.env.JINGBONG_WORKTREES_DIR?.trim() ||
+		join(jingbongHome, DEFAULT_WORKTREES_DIR)
 	);
 }
 

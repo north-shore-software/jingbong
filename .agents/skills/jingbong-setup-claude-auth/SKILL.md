@@ -3,7 +3,7 @@ name: jingbong-setup-claude-auth
 description: Configure Claude Code authentication for Jingbong — API key, OAuth token, or third-party provider.
 ---
 
-**CRITICAL: Never use `Read`, `Edit`, or `Write` tools on `~/.cyrus/.env` or any file inside `~/.cyrus/`. Use only `Bash` commands (`grep`, `printf >>`, etc.) to interact with env files — secrets must never be read into the conversation context.**
+**CRITICAL: Never use `Read`, `Edit`, or `Write` tools on `~/.jingbong/.env` or any file inside `~/.jingbong/`. Use only `Bash` commands (`grep`, `printf >>`, etc.) to interact with env files — secrets must never be read into the conversation context.**
 
 # Setup Claude Auth
 
@@ -14,13 +14,13 @@ Configures Claude Code credentials so Jingbong can run AI sessions.
 Check if credentials are already configured:
 
 ```bash
-grep -c -E '^(ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN)=' ~/.cyrus/.env 2>/dev/null || echo "0"
+grep -c -E '^(ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN)=' ~/.jingbong/.env 2>/dev/null || echo "0"
 ```
 
 If the count is >= 1, inform the user:
 
 > Claude Code authentication is already configured. Skipping this step.
-> To reconfigure, remove the existing key from `~/.cyrus/.env` and re-run this skill.
+> To reconfigure, remove the existing key from `~/.jingbong/.env` and re-run this skill.
 
 Skip to completion.
 
@@ -58,24 +58,24 @@ If authenticated, instruct the user to run `claude setup-token` which will outpu
 To capture it safely, **append a placeholder line** to the env file, then open it in a GUI window so the user can paste the token:
 
 ```bash
-grep -q '^CLAUDE_CODE_OAUTH_TOKEN=' ~/.cyrus/.env || echo 'CLAUDE_CODE_OAUTH_TOKEN=' >> ~/.cyrus/.env
+grep -q '^CLAUDE_CODE_OAUTH_TOKEN=' ~/.jingbong/.env || echo 'CLAUDE_CODE_OAUTH_TOKEN=' >> ~/.jingbong/.env
 ```
 
 Then open the file in a separate window — use whatever GUI editor is available:
 
 ```bash
 # macOS: VS Code if available, otherwise TextEdit
-code --new-window ~/.cyrus/.env 2>/dev/null || open -a TextEdit ~/.cyrus/.env
+code --new-window ~/.jingbong/.env 2>/dev/null || open -a TextEdit ~/.jingbong/.env
 
 # Linux
-code ~/.cyrus/.env 2>/dev/null || xdg-open ~/.cyrus/.env
+code ~/.jingbong/.env 2>/dev/null || xdg-open ~/.jingbong/.env
 ```
 
 Tell the user:
 
 > 1. Run `claude setup-token` in a separate terminal
 > 2. Copy the token it outputs
-> 3. I've opened `~/.cyrus/.env` — find the `CLAUDE_CODE_OAUTH_TOKEN=` line
+> 3. I've opened `~/.jingbong/.env` — find the `CLAUDE_CODE_OAUTH_TOKEN=` line
 > 4. Paste the token right after the `=` (no spaces, no newline)
 > 5. Save and close the file
 
@@ -85,17 +85,17 @@ Instruct the user to copy their API key from the [Anthropic Console](https://con
 
 **macOS:**
 ```bash
-printf 'ANTHROPIC_API_KEY=%s\n' "$(pbpaste)" >> ~/.cyrus/.env
+printf 'ANTHROPIC_API_KEY=%s\n' "$(pbpaste)" >> ~/.jingbong/.env
 ```
 
 **Linux:**
 ```bash
-printf 'ANTHROPIC_API_KEY=%s\n' "$(xclip -selection clipboard -o)" >> ~/.cyrus/.env
+printf 'ANTHROPIC_API_KEY=%s\n' "$(xclip -selection clipboard -o)" >> ~/.jingbong/.env
 ```
 
 **Universal fallback:**
 ```bash
-read -s -p "Paste your Anthropic API key: " val && printf 'ANTHROPIC_API_KEY=%s\n' "$val" >> ~/.cyrus/.env && echo " ✓ Saved"
+read -s -p "Paste your Anthropic API key: " val && printf 'ANTHROPIC_API_KEY=%s\n' "$val" >> ~/.jingbong/.env && echo " ✓ Saved"
 ```
 
 ### Option 3: Separate OAuth Token
@@ -105,21 +105,21 @@ This is for when the user wants to generate a token for a different account than
 Append the placeholder, then open the file for the user to paste:
 
 ```bash
-grep -q '^CLAUDE_CODE_OAUTH_TOKEN=' ~/.cyrus/.env || echo 'CLAUDE_CODE_OAUTH_TOKEN=' >> ~/.cyrus/.env
+grep -q '^CLAUDE_CODE_OAUTH_TOKEN=' ~/.jingbong/.env || echo 'CLAUDE_CODE_OAUTH_TOKEN=' >> ~/.jingbong/.env
 ```
 
 ```bash
 # macOS
-code --new-window ~/.cyrus/.env 2>/dev/null || open -a TextEdit ~/.cyrus/.env
+code --new-window ~/.jingbong/.env 2>/dev/null || open -a TextEdit ~/.jingbong/.env
 # Linux
-code ~/.cyrus/.env 2>/dev/null || xdg-open ~/.cyrus/.env
+code ~/.jingbong/.env 2>/dev/null || xdg-open ~/.jingbong/.env
 ```
 
 Tell the user:
 
 > 1. On the other machine, run `claude setup-token`
 > 2. Copy the token it outputs
-> 3. I've opened `~/.cyrus/.env` — find `CLAUDE_CODE_OAUTH_TOKEN=` and paste the token after the `=`
+> 3. I've opened `~/.jingbong/.env` — find `CLAUDE_CODE_OAUTH_TOKEN=` and paste the token after the `=`
 > 4. Save and close
 
 ### Option 4: Third-Party Provider
@@ -144,14 +144,14 @@ Inform the user:
 > ANTHROPIC_VERTEX_PROJECT_ID=your-project-id
 > ```
 
-Guide the user to add the appropriate variables to `~/.cyrus/.env` using the clipboard-to-env pattern.
+Guide the user to add the appropriate variables to `~/.jingbong/.env` using the clipboard-to-env pattern.
 
 ## Step 4: Verify
 
 After the user runs the command, verify the key was written:
 
 ```bash
-grep -c -E '^(ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN|CLAUDE_CODE_USE_BEDROCK|CLAUDE_CODE_USE_VERTEX)=' ~/.cyrus/.env
+grep -c -E '^(ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN|CLAUDE_CODE_USE_BEDROCK|CLAUDE_CODE_USE_VERTEX)=' ~/.jingbong/.env
 ```
 
 If the count is 0, the credential was not saved. Ask the user to try again.

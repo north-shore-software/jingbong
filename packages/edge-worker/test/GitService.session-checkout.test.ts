@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Issue, RepositoryConfig } from "cyrus-core";
+import type { Issue, RepositoryConfig } from "jingbong-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GitService } from "../src/GitService.js";
 
@@ -44,7 +44,7 @@ interface RepoFixture {
 
 describe("GitService.createSessionCheckout (real git)", () => {
 	let tmpRoot: string;
-	let cyrusHome: string;
+	let jingbongHome: string;
 	let worktreesDir: string;
 	let gitService: GitService;
 
@@ -142,10 +142,10 @@ describe("GitService.createSessionCheckout (real git)", () => {
 
 	beforeEach(() => {
 		tmpRoot = mkdtempSync(join(tmpdir(), "jingbong-gitservice-test-"));
-		cyrusHome = join(tmpRoot, "cyrus-home");
-		worktreesDir = join(cyrusHome, "worktrees");
+		jingbongHome = join(tmpRoot, "cyrus-home");
+		worktreesDir = join(jingbongHome, "worktrees");
 		mkdirSync(worktreesDir, { recursive: true });
-		gitService = new GitService({ cyrusHome }, silentLogger);
+		gitService = new GitService({ jingbongHome }, silentLogger);
 	});
 
 	afterEach(() => {
@@ -159,13 +159,13 @@ describe("GitService.createSessionCheckout (real git)", () => {
 		writeFileSync(join(fixture.localPath, ".worktreeinclude"), ".env.local\n");
 		writeFileSync(join(fixture.localPath, ".env.local"), "SECRET=1\n");
 
-		// Push a newer commit with a cyrus-setup.sh to origin/main (local checkout stays behind)
+		// Push a newer commit with a jingbong-setup.sh to origin/main (local checkout stays behind)
 		writeFileSync(
-			join(fixture.pusherPath, "cyrus-setup.sh"),
+			join(fixture.pusherPath, "jingbong-setup.sh"),
 			"#!/usr/bin/env bash\necho ran > setup-marker.txt\n",
 		);
-		chmodSync(join(fixture.pusherPath, "cyrus-setup.sh"), 0o755);
-		git(fixture.pusherPath, ["add", "cyrus-setup.sh"]);
+		chmodSync(join(fixture.pusherPath, "jingbong-setup.sh"), 0o755);
+		git(fixture.pusherPath, ["add", "jingbong-setup.sh"]);
 		git(fixture.pusherPath, ["commit", "-m", "add setup script"]);
 		git(fixture.pusherPath, ["push", "origin", "main"]);
 		const latestRemoteSha = git(fixture.pusherPath, ["rev-parse", "HEAD"]);
@@ -273,15 +273,15 @@ describe("GitService.createSessionCheckout (real git)", () => {
 		writeFileSync(join(fixture.pusherPath, ".gitignore"), ".env.local\n");
 		writeFileSync(join(fixture.pusherPath, ".worktreeinclude"), ".env.local\n");
 		writeFileSync(
-			join(fixture.pusherPath, "cyrus-setup.sh"),
+			join(fixture.pusherPath, "jingbong-setup.sh"),
 			"#!/usr/bin/env bash\necho setup-ok > setup-marker.txt\n",
 		);
-		chmodSync(join(fixture.pusherPath, "cyrus-setup.sh"), 0o755);
+		chmodSync(join(fixture.pusherPath, "jingbong-setup.sh"), 0o755);
 		git(fixture.pusherPath, [
 			"add",
 			".gitignore",
 			".worktreeinclude",
-			"cyrus-setup.sh",
+			"jingbong-setup.sh",
 		]);
 		git(fixture.pusherPath, ["commit", "-m", "add config and setup"]);
 		git(fixture.pusherPath, ["push", "origin", "main"]);

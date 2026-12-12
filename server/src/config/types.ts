@@ -1,4 +1,4 @@
-import type { EdgeConfig } from "cyrus-core";
+import type { EdgeConfig } from "jingbong-core";
 
 /**
  * Linear credentials obtained from OAuth flow
@@ -18,6 +18,6 @@ export interface Workspace {
 }
 
 /**
- * Re-export EdgeConfig from cyrus-core for convenience
+ * Re-export EdgeConfig from jingbong-core for convenience
  */
 export type { EdgeConfig };

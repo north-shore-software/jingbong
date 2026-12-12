@@ -35,7 +35,7 @@ class MockAgentRunner extends SimpleAgentRunner<"yes" | "no"> {
 describe("SimpleAgentRunner", () => {
 	const validConfig: SimpleAgentRunnerConfig<"yes" | "no"> = {
 		validResponses: ["yes", "no"] as const,
-		cyrusHome: "/test/cyrus",
+		jingbongHome: "/test/cyrus",
 	};
 
 	describe("Configuration Validation", () => {
@@ -71,15 +71,15 @@ describe("SimpleAgentRunner", () => {
 			);
 		});
 
-		it("should reject missing cyrusHome", () => {
+		it("should reject missing jingbongHome", () => {
 			const config = {
 				...validConfig,
-				cyrusHome: "",
+				jingbongHome: "",
 			};
 
 			expect(() => new MockAgentRunner(config)).toThrow(SimpleAgentError);
 			expect(() => new MockAgentRunner(config)).toThrow(
-				/cyrusHome is required/,
+				/jingbongHome is required/,
 			);
 		});
 	});

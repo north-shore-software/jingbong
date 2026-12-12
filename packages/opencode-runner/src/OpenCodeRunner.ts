@@ -11,7 +11,7 @@ import type {
 	SDKMessage,
 	SDKResultMessage,
 	SDKUserMessage,
-} from "cyrus-core";
+} from "jingbong-core";
 import {
 	buildOpenCodeConfig,
 	buildOpenCodeRuntimeEnv,
@@ -397,7 +397,7 @@ export class OpenCodeRunner extends EventEmitter implements IAgentRunner {
 						[
 							...buildSandboxArgs(
 								this.config.sandbox,
-								this.config.cyrusHome || join(homedir(), ".cyrus"),
+								this.config.jingbongHome || join(homedir(), ".jingbong"),
 								homedir(),
 							),
 							openCode,
