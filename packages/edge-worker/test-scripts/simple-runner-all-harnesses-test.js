@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 
 /**
- * Test script to verify all 4 SimpleRunner implementations work end-to-end.
+ * Test script to verify all 3 SimpleRunner implementations work end-to-end.
  *
- * Tests: SimpleClaudeRunner, SimpleGeminiRunner, SimpleCodexRunner, SimpleCursorRunner
+ * Tests: SimpleClaudeRunner, SimpleGeminiRunner, SimpleCodexRunner
  *
  * Each runner is asked a simple yes/no/maybe question and must return a valid
  * constrained response from the enumerated set.
@@ -14,7 +14,6 @@
 import os from "node:os";
 import path from "node:path";
 import { SimpleCodexRunner } from "cyrus-codex-runner";
-import { SimpleCursorRunner } from "cyrus-cursor-runner";
 import { SimpleGeminiRunner } from "cyrus-gemini-runner";
 // Import all SimpleRunner implementations
 import { SimpleClaudeRunner } from "cyrus-simple-agent-runner";
@@ -93,11 +92,6 @@ async function main() {
 		"gemini-2.5-flash",
 	);
 	await testRunner("SimpleCodexRunner", SimpleCodexRunner, "gpt-5");
-	await testRunner(
-		"SimpleCursorRunner",
-		SimpleCursorRunner,
-		"gpt-5.1-codex-mini",
-	);
 
 	// Summary
 	console.log("\n=== RESULTS SUMMARY ===");

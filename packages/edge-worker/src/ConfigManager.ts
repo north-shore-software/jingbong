@@ -38,8 +38,6 @@ const RELOAD_MERGED_KEYS = [
 	"geminiDefaultModel",
 	"codexDefaultModel",
 	"codexSandboxMode",
-	"cursorDefaultModel",
-	"cursorDefaultFallbackModel",
 	"opencodeDefaultModel",
 	"opencodeDefaultFallbackModel",
 	"opencode",
@@ -317,11 +315,6 @@ export class ConfigManager extends EventEmitter {
 					parsedConfig.codexDefaultModel || this.config.codexDefaultModel,
 				// Removing an explicit mode restores the runner's sandboxed default.
 				codexSandboxMode: parsedConfig.codexSandboxMode,
-				cursorDefaultModel:
-					parsedConfig.cursorDefaultModel || this.config.cursorDefaultModel,
-				cursorDefaultFallbackModel:
-					parsedConfig.cursorDefaultFallbackModel ||
-					this.config.cursorDefaultFallbackModel,
 				opencodeDefaultModel:
 					parsedConfig.opencodeDefaultModel || this.config.opencodeDefaultModel,
 				opencodeDefaultFallbackModel:

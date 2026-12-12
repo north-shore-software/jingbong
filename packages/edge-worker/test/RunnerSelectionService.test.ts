@@ -7,7 +7,6 @@ const envKeys = [
 	"ANTHROPIC_API_KEY",
 	"GEMINI_API_KEY",
 	"OPENAI_API_KEY",
-	"CURSOR_API_KEY",
 	"OPENCODE_API_KEY",
 ] as const;
 

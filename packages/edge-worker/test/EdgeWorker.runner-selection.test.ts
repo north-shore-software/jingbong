@@ -3,7 +3,6 @@ import { LinearClient } from "@linear/sdk";
 import { ClaudeRunner } from "cyrus-claude-runner";
 import { CodexRunner } from "cyrus-codex-runner";
 import type { RunnerType } from "cyrus-core";
-import { CursorRunner } from "cyrus-cursor-runner";
 import { GeminiRunner } from "cyrus-gemini-runner";
 import { LinearEventTransport } from "cyrus-linear-event-transport";
 import { OpenCodeRunner } from "cyrus-opencode-runner";
@@ -25,7 +24,6 @@ vi.mock("fs/promises", () => ({
 // Mock dependencies
 vi.mock("cyrus-claude-runner");
 vi.mock("cyrus-codex-runner");
-vi.mock("cyrus-cursor-runner");
 vi.mock("cyrus-gemini-runner");
 vi.mock("cyrus-opencode-runner");
 vi.mock("cyrus-linear-event-transport");
@@ -65,7 +63,6 @@ describe("EdgeWorker - Runner Selection Based on Labels", () => {
 	let mockLinearClient: any;
 	let mockClaudeRunner: any;
 	let mockCodexRunner: any;
-	let mockCursorRunner: any;
 	let mockGeminiRunner: any;
 	let mockOpenCodeRunner: any;
 	let mockAgentSessionManager: any;
@@ -255,25 +252,6 @@ describe("EdgeWorker - Runner Selection Based on Labels", () => {
 			return mockCodexRunner;
 		});
 
-		// Mock CursorRunner
-		mockCursorRunner = {
-			supportsStreamingInput: false,
-			start: vi.fn().mockResolvedValue({ sessionId: "cursor-session-123" }),
-			startStreaming: vi
-				.fn()
-				.mockResolvedValue({ sessionId: "cursor-session-123" }),
-			stop: vi.fn(),
-			isRunning: vi.fn().mockReturnValue(false),
-			isStreaming: vi.fn().mockReturnValue(false),
-			addStreamMessage: vi.fn(),
-			updatePromptVersions: vi.fn(),
-		};
-		vi.mocked(CursorRunner).mockImplementation(function (config: any) {
-			capturedRunnerType = "cursor";
-			capturedRunnerConfig = config;
-			return mockCursorRunner;
-		});
-
 		// Mock OpenCodeRunner
 		mockOpenCodeRunner = {
 			supportsStreamingInput: false,
@@ -451,16 +429,6 @@ Issue: {{issue_identifier}}`;
 		});
 	});
 
-	describe("Cursor Runner Selection", () => {
-		it("should select Cursor runner when 'cursor' label is present", async () => {
-			const mockIssue = createMockIssueWithLabels(["cursor"]);
-			await startSelectionSession(edgeWorker, mockIssue);
-
-			expect(capturedRunnerType).toBe("cursor");
-			expect(CursorRunner).toHaveBeenCalled();
-		});
-	});
-
 	describe("OpenCode Runner Selection", () => {
 		it("should select OpenCode runner when 'opencode' label is present", async () => {
 			const mockIssue = createMockIssueWithLabels(["opencode"]);
@@ -517,17 +485,6 @@ Issue: {{issue_identifier}}`;
 
 			expect(capturedRunnerType).toBe("codex");
 			expect(CodexRunner).toHaveBeenCalled();
-		});
-
-		it("should select Cursor runner from [agent=cursor] description tag", async () => {
-			const mockIssue = createMockIssueWithLabels(
-				["bug"],
-				"Work item\\n\\n[agent=cursor]",
-			);
-			await startSelectionSession(edgeWorker, mockIssue);
-
-			expect(capturedRunnerType).toBe("cursor");
-			expect(CursorRunner).toHaveBeenCalled();
 		});
 
 		it("should select OpenCode runner from [agent=opencode] description tag", async () => {
@@ -750,40 +707,6 @@ Issue: {{issue_identifier}}`;
 	});
 
 	describe("Session Continuation", () => {
-		it("should pass cursorSessionId as resumeSessionId for cursor continuations", async () => {
-			const mockIssue = createMockIssueWithLabels(["cursor"]);
-			vi.spyOn(edgeWorker as any, "fetchFullIssueDetails").mockResolvedValue(
-				mockIssue,
-			);
-			vi.spyOn(edgeWorker as any, "buildSessionPrompt").mockResolvedValue(
-				"Resume this session",
-			);
-			vi.spyOn(edgeWorker as any, "savePersistedState").mockResolvedValue(
-				undefined,
-			);
-
-			const session: any = {
-				issueId: "issue-123",
-				workspace: { path: "/test/workspaces/TEST-123" },
-				issue: { identifier: "TEST-123" },
-				cursorSessionId: "cursor-session-existing",
-			};
-
-			await (edgeWorker as any).resumeAgentSession(
-				session,
-				mockRepository,
-				"agent-session-123",
-				mockAgentSessionManager,
-				"follow-up prompt",
-			);
-
-			expect(capturedRunnerType).toBe("cursor");
-			expect(capturedRunnerConfig.resumeSessionId).toBe(
-				"cursor-session-existing",
-			);
-			expect(mockCursorRunner.start).toHaveBeenCalledOnce();
-		});
-
 		it("should pass opencodeSessionId as resumeSessionId for OpenCode continuations", async () => {
 			const mockIssue = createMockIssueWithLabels(["claude"]);
 			vi.spyOn(edgeWorker as any, "fetchFullIssueDetails").mockResolvedValue(

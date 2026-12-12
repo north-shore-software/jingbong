@@ -224,19 +224,15 @@ export class AgentSessionManager extends EventEmitter {
 				? "gemini"
 				: runner?.constructor.name === "CodexRunner"
 					? "codex"
-					: runner?.constructor.name === "CursorRunner"
-						? "cursor"
-						: runner?.constructor.name === "OpenCodeRunner"
-							? "opencode"
-							: "claude";
+					: runner?.constructor.name === "OpenCodeRunner"
+						? "opencode"
+						: "claude";
 
 		// Update the appropriate session ID based on runner type
 		if (runnerType === "gemini") {
 			linearSession.geminiSessionId = claudeSystemMessage.session_id;
 		} else if (runnerType === "codex") {
 			linearSession.codexSessionId = claudeSystemMessage.session_id;
-		} else if (runnerType === "cursor") {
-			linearSession.cursorSessionId = claudeSystemMessage.session_id;
 		} else if (runnerType === "opencode") {
 			linearSession.opencodeSessionId = claudeSystemMessage.session_id;
 		} else {
@@ -284,11 +280,9 @@ export class AgentSessionManager extends EventEmitter {
 				? "gemini"
 				: runner?.constructor.name === "CodexRunner"
 					? "codex"
-					: runner?.constructor.name === "CursorRunner"
-						? "cursor"
-						: runner?.constructor.name === "OpenCodeRunner"
-							? "opencode"
-							: "claude";
+					: runner?.constructor.name === "OpenCodeRunner"
+						? "opencode"
+						: "claude";
 
 		const sessionEntry: CyrusAgentSessionEntry = {
 			// Set the appropriate session ID based on runner type
@@ -296,11 +290,9 @@ export class AgentSessionManager extends EventEmitter {
 				? { geminiSessionId: sdkMessage.session_id }
 				: runnerType === "codex"
 					? { codexSessionId: sdkMessage.session_id }
-					: runnerType === "cursor"
-						? { cursorSessionId: sdkMessage.session_id }
-						: runnerType === "opencode"
-							? { opencodeSessionId: sdkMessage.session_id }
-							: { claudeSessionId: sdkMessage.session_id }),
+					: runnerType === "opencode"
+						? { opencodeSessionId: sdkMessage.session_id }
+						: { claudeSessionId: sdkMessage.session_id }),
 			type: sdkMessage.type,
 			content: this.extractContent(sdkMessage),
 			metadata: {
@@ -680,11 +672,9 @@ export class AgentSessionManager extends EventEmitter {
 				? "gemini"
 				: runner?.constructor.name === "CodexRunner"
 					? "codex"
-					: runner?.constructor.name === "CursorRunner"
-						? "cursor"
-						: runner?.constructor.name === "OpenCodeRunner"
-							? "opencode"
-							: "claude";
+					: runner?.constructor.name === "OpenCodeRunner"
+						? "opencode"
+						: "claude";
 
 		// For error results, content may be in errors[] rather than result.
 		const resultText =
@@ -746,11 +736,9 @@ export class AgentSessionManager extends EventEmitter {
 				? { geminiSessionId: resultMessage.session_id }
 				: runnerType === "codex"
 					? { codexSessionId: resultMessage.session_id }
-					: runnerType === "cursor"
-						? { cursorSessionId: resultMessage.session_id }
-						: runnerType === "opencode"
-							? { opencodeSessionId: resultMessage.session_id }
-							: { claudeSessionId: resultMessage.session_id }),
+					: runnerType === "opencode"
+						? { opencodeSessionId: resultMessage.session_id }
+						: { claudeSessionId: resultMessage.session_id }),
 			type: "result",
 			content,
 			metadata: {
@@ -1752,11 +1740,9 @@ export class AgentSessionManager extends EventEmitter {
 			? "gemini"
 			: runner?.constructor.name === "CodexRunner"
 				? "codex"
-				: runner?.constructor.name === "CursorRunner"
-					? "cursor"
-					: runner?.constructor.name === "OpenCodeRunner"
-						? "opencode"
-						: "claude";
+				: runner?.constructor.name === "OpenCodeRunner"
+					? "opencode"
+					: "claude";
 	}
 
 	/**

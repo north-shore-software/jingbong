@@ -229,7 +229,6 @@ export class WorkerService {
 					| "claude"
 					| "gemini"
 					| "codex"
-					| "cursor"
 					| "opencode"
 					| undefined) || edgeConfig.defaultRunner,
 			webhookBaseUrl: process.env.CYRUS_BASE_URL,

@@ -7,7 +7,6 @@ export const RunnerTypeSchema = z.enum([
 	"claude",
 	"gemini",
 	"codex",
-	"cursor",
 	"opencode",
 ]);
 export type RunnerType = z.infer<typeof RunnerTypeSchema>;
@@ -400,12 +399,6 @@ export const EdgeConfigSchema = z.object({
 	codexSandboxMode: z
 		.enum(["read-only", "workspace-write", "danger-full-access"])
 		.optional(),
-
-	/** Default Cursor model to use across all repositories (e.g., "composer-2", "gpt-5.4") */
-	cursorDefaultModel: z.string().optional(),
-
-	/** Default Cursor fallback model if primary Cursor model is unavailable */
-	cursorDefaultFallbackModel: z.string().optional(),
 
 	/** Default OpenCode model to use across all repositories (e.g., "openai/gpt-5.5", "anthropic/claude-sonnet-4.5") */
 	opencodeDefaultModel: z.string().optional(),

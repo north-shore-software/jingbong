@@ -195,7 +195,7 @@ export class RunnerConfigBuilder {
 	 * Build a runner config for issue sessions (Linear issues, GitHub PRs).
 	 *
 	 * Issue sessions get full tool sets, runner type selection, model overrides,
-	 * hooks, and runner-specific configuration (Chrome, Cursor, etc.).
+	 * hooks, and runner-specific configuration (Chrome, Codex, OpenCode, etc.).
 	 */
 	buildIssueConfig(input: IssueRunnerConfigInput): {
 		config: AgentRunnerConfig;
@@ -251,11 +251,6 @@ export class RunnerConfigBuilder {
 			modelOverride = this.runnerSelector.getDefaultModelForRunner("codex");
 			fallbackModelOverride =
 				this.runnerSelector.getDefaultFallbackModelForRunner("codex");
-		} else if (input.session.cursorSessionId && runnerType !== "cursor") {
-			runnerType = "cursor";
-			modelOverride = this.runnerSelector.getDefaultModelForRunner("cursor");
-			fallbackModelOverride =
-				this.runnerSelector.getDefaultFallbackModelForRunner("cursor");
 		} else if (input.session.opencodeSessionId && runnerType !== "opencode") {
 			runnerType = "opencode";
 			modelOverride = this.runnerSelector.getDefaultModelForRunner("opencode");
@@ -433,22 +428,6 @@ export class RunnerConfigBuilder {
 				...config.additionalEnv,
 				CYRUS_GH_TOKEN: input.githubToken,
 			};
-		}
-
-		// Cursor runner uses @cursor/sdk. Pass through API key, the same
-		// sandboxSettings shape Claude consumes (the runner translates it to
-		// Cursor's `.cursor/sandbox.json` schema), and the egress CA bundle
-		// path for MITM TLS trust in sandboxed children. SDK ≥1.0.11
-		// auto-discovers the bundled `cursorsandbox` helper from the
-		// platform-specific optionalDependency.
-		if (runnerType === "cursor") {
-			config.cursorApiKey = process.env.CURSOR_API_KEY || undefined;
-			if (input.sandboxSettings) {
-				config.sandboxSettings = input.sandboxSettings;
-			}
-			if (input.egressCaCertPath) {
-				config.egressCaCertPath = input.egressCaCertPath;
-			}
 		}
 
 		// When the egress sandbox is enabled, give Codex the same filesystem

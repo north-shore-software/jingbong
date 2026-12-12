@@ -2,7 +2,7 @@
 
 Jingbong is a self-hosted coding agent for Linear and GitHub. It watches for
 requests on issues, creates isolated Git worktrees, runs an agent CLI (OpenCode,
-Claude Code, Codex, Gemini or Cursor) against them, and replies with its results.
+Claude Code, Codex or Gemini) against them, and replies with its results.
 
 ## Using Jingbong
 

@@ -63,7 +63,7 @@ Configure:
 
 Sessions use whichever agent CLI you configure in `~/.cyrus/config.json` (or
 select via issue labels / `[agent=...]` / `[model=...]` description selectors):
-**OpenCode**, **Claude Code**, **Codex**, **Gemini**, or **Cursor**.
+**OpenCode**, **Claude Code**, **Codex**, or **Gemini**.
 
 - **Read-only isolation:** Every read-only session (`@jingbong <text>`, `cp`,
   `opt`, `🤔`, external PR mentions) restricts tools to read/search only and

@@ -1048,7 +1048,6 @@ export class CommentModeHandler {
 			session?.claudeSessionId ||
 			session?.geminiSessionId ||
 			session?.codexSessionId ||
-			session?.cursorSessionId ||
 			sessionId;
 		const existingCwd = cwd && existsSync(cwd) ? cwd : undefined;
 		const model =

@@ -4,7 +4,6 @@
 		"includes": [
 			"**",
 			"!**/dist-electron",
-			"!**/.cursor",
 			"!site/.astro",
 			"!site/dist",
 			"!site/**/*.astro"

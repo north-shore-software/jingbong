@@ -74,7 +74,6 @@ import {
 	resolvePath,
 	WebhookIpValidator,
 } from "cyrus-core";
-import { CursorRunner } from "cyrus-cursor-runner";
 import { GeminiRunner } from "cyrus-gemini-runner";
 import {
 	extractCommentAuthor,
@@ -1273,8 +1272,7 @@ export class EdgeWorker extends EventEmitter {
 					existingSession.opencodeSessionId ||
 					existingSession.claudeSessionId ||
 					existingSession.geminiSessionId ||
-					existingSession.codexSessionId ||
-					existingSession.cursorSessionId;
+					existingSession.codexSessionId;
 			} else {
 				isFollowUp = false;
 				// External PR: read-only by default; writable only if an explicit write skill is invoked
@@ -3387,8 +3385,7 @@ ${modeInstructions.join("\n")}`;
 						session.opencodeSessionId ||
 						session.claudeSessionId ||
 						session.geminiSessionId ||
-						session.codexSessionId ||
-						session.cursorSessionId;
+						session.codexSessionId;
 					if (!runnerSessionId) {
 						break;
 					}
@@ -3482,8 +3479,7 @@ ${modeInstructions.join("\n")}`;
 						session.opencodeSessionId ||
 						session.claudeSessionId ||
 						session.geminiSessionId ||
-						session.codexSessionId ||
-						session.cursorSessionId;
+						session.codexSessionId;
 					if (!runnerSessionId) {
 						break;
 					}
@@ -3898,8 +3894,6 @@ ${modeInstructions.join("\n")}`;
 						this.config.codexSandboxMode ??
 						"workspace-write",
 				});
-			case "cursor":
-				return new CursorRunner(config);
 			case "opencode":
 				return new OpenCodeRunner(config);
 			default:
@@ -5466,7 +5460,6 @@ ${input.userComment}
 		const hasClaudeSession = !isNewSession && Boolean(session.claudeSessionId);
 		const hasGeminiSession = !isNewSession && Boolean(session.geminiSessionId);
 		const hasCodexSession = !isNewSession && Boolean(session.codexSessionId);
-		const hasCursorSession = !isNewSession && Boolean(session.cursorSessionId);
 		const hasOpenCodeSession =
 			!isNewSession && Boolean(session.opencodeSessionId);
 		const needsNewSession =
@@ -5474,7 +5467,6 @@ ${input.userComment}
 			(!hasClaudeSession &&
 				!hasGeminiSession &&
 				!hasCodexSession &&
-				!hasCursorSession &&
 				!hasOpenCodeSession);
 
 		// Fetch system prompt based on labels
@@ -5529,9 +5521,7 @@ ${input.userComment}
 					? session.geminiSessionId
 					: session.codexSessionId
 						? session.codexSessionId
-						: session.cursorSessionId
-							? session.cursorSessionId
-							: session.opencodeSessionId;
+						: session.opencodeSessionId;
 
 		console.log(
 			`[resumeAgentSession] needsNewSession=${needsNewSession}, resumeSessionId=${resumeSessionId ?? "none"}`,

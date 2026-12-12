@@ -33,10 +33,6 @@ export default defineConfig({
 				__dirname,
 				"../codex-runner/src/index.ts",
 			),
-			"cyrus-cursor-runner": path.resolve(
-				__dirname,
-				"../cursor-runner/src/index.ts",
-			),
 			"cyrus-gemini-runner": path.resolve(
 				__dirname,
 				"../gemini-runner/src/index.ts",

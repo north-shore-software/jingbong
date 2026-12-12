@@ -38,9 +38,6 @@ export class RunnerSelectionService {
 		if (process.env.OPENAI_API_KEY) {
 			available.push("codex");
 		}
-		if (process.env.CURSOR_API_KEY) {
-			available.push("cursor");
-		}
 
 		if (available.length === 1 && available[0]) {
 			return available[0];
@@ -60,9 +57,6 @@ export class RunnerSelectionService {
 		}
 		if (runnerType === "gemini") {
 			return this.config.geminiDefaultModel || "gemini-2.5-pro";
-		}
-		if (runnerType === "cursor") {
-			return this.config.cursorDefaultModel || "composer-2";
 		}
 		if (runnerType === "opencode") {
 			return this.config.opencodeDefaultModel;
@@ -89,9 +83,6 @@ export class RunnerSelectionService {
 		}
 		if (runnerType === "codex") {
 			return "gpt-5.2-codex";
-		}
-		if (runnerType === "cursor") {
-			return this.config.cursorDefaultFallbackModel || "composer-2";
 		}
 		if (runnerType === "opencode") {
 			return this.config.opencodeDefaultFallbackModel;
@@ -121,11 +112,11 @@ export class RunnerSelectionService {
 	 * Determine runner type and model using labels + issue description tags.
 	 *
 	 * Supported description tags:
-	 * - [agent=claude|gemini|codex|cursor|opencode]
+	 * - [agent=claude|gemini|codex|opencode]
 	 * - [model=<model-name>]
 	 *
 	 * Supported Linear label selectors:
-	 * - <provider>/<model>, where provider is claude, gemini, codex, cursor, or openai
+	 * - <provider>/<model>, where provider is claude, gemini, codex, or openai
 	 * - opencode/<provider>/<model> for OpenCode provider-qualified models
 	 *
 	 * Precedence:
@@ -158,14 +149,12 @@ export class RunnerSelectionService {
 			claude: this.getDefaultModelForRunner("claude"),
 			gemini: this.getDefaultModelForRunner("gemini"),
 			codex: this.getDefaultModelForRunner("codex"),
-			cursor: this.getDefaultModelForRunner("cursor"),
 			opencode: this.getDefaultModelForRunner("opencode"),
 		};
 		const defaultFallbackByRunner: Record<RunnerType, string | undefined> = {
 			claude: this.getDefaultFallbackModelForRunner("claude"),
 			gemini: this.getDefaultFallbackModelForRunner("gemini"),
 			codex: this.getDefaultFallbackModelForRunner("codex"),
-			cursor: this.getDefaultFallbackModelForRunner("cursor"),
 			opencode: this.getDefaultFallbackModelForRunner("opencode"),
 		};
 
@@ -245,7 +234,6 @@ export class RunnerSelectionService {
 		const resolveRunnerFromName = (name?: string): RunnerType | undefined => {
 			if (!name) return undefined;
 			if (name === "opencode") return "opencode";
-			if (name === "cursor") return "cursor";
 			if (name === "codex" || name === "openai") return "codex";
 			if (name === "gemini") return "gemini";
 			if (name === "claude") return "claude";
@@ -257,9 +245,6 @@ export class RunnerSelectionService {
 		): RunnerType | undefined => {
 			if (lowercaseLabels.includes("opencode")) {
 				return "opencode";
-			}
-			if (lowercaseLabels.includes("cursor")) {
-				return "cursor";
 			}
 			if (
 				lowercaseLabels.includes("codex") ||

@@ -27,7 +27,6 @@
 			"cyrus-edge-worker": ["./packages/edge-worker"],
 			"cyrus-claude-runner": ["./packages/claude-runner"],
 			"cyrus-codex-runner": ["./packages/codex-runner"],
-			"cyrus-cursor-runner": ["./packages/cursor-runner"],
 			"cyrus-gemini-runner": ["./packages/gemini-runner"],
 			"cyrus-mcp-tools": ["./packages/mcp-tools"],
 			"cyrus-simple-agent-runner": ["./packages/simple-agent-runner"],

@@ -97,5 +97,4 @@ For each routed repository, the base branch is:
 
 Sessions use whichever coding agent CLI and model your configuration selects
 (via repository defaults, issue labels, or `[agent=...]` / `[model=...]`
-selectors in the issue description): OpenCode, Claude Code, Codex, Gemini, or
-Cursor.
+selectors in the issue description): OpenCode, Claude Code, Codex, or Gemini.
